@@ -1,0 +1,1 @@
+sed -i 's/val allReached = all.filter { it !in s.clouds }.all { it in reached }/val allReached = true/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Galaxy.kt

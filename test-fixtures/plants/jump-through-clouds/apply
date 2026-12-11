@@ -1,0 +1,1 @@
+sed -i 's/if (!here.inside(n) || n in here.clouds || !reached.add(n)) continue/if (!here.inside(n) || !reached.add(n)) continue/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Session.kt

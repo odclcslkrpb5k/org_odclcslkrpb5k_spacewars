@@ -1,0 +1,145 @@
+package org.odclcslkrpb5k.spacewars
+
+import android.graphics.Canvas
+import kotlin.math.abs
+import kotlin.math.sin
+import org.odclcslkrpb5k.spacewars.core.Battle
+import org.odclcslkrpb5k.spacewars.core.Galaxy
+import org.odclcslkrpb5k.spacewars.core.Session
+import org.odclcslkrpb5k.spacewars.core.Sprites
+
+/**
+ * Over every screen: her score top left; the best top right, gold with a trophy that bounces once
+ * she has passed it this game; the systems as dots top middle (filled for those crossed); her fuel
+ * as a bar at the bottom; in flight, her energy as small ships. Then the moments: towed home, and
+ * the beacon lit.
+ */
+class Hud(private val art: Art) {
+    fun draw(canvas: Canvas, s: Session, best: Best, energy: Int?) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        val u = h * UNIT
+        art.text.textSize = u * TEXT
+        art.text.color = WHITE
+        canvas.drawText("${s.score}", u * MARGIN, u * BASE, art.text)
+        art.text.color = GOLD
+        val number = "${best.score}"
+        val right = w - u * MARGIN - art.text.measureText(number)
+        canvas.drawText(number, right, u * BASE, art.text)
+        val bounce = if (best.beaten) abs(sin(s.tick * BOUNCE_SPEED)).toFloat() * u * BOUNCE else 0f
+        art.draw(canvas, Sprites.TROPHY, right - u * TROPHY, u * TROPHY_Y - bounce, u * TROPHY_W)
+        for (n in 0 until Galaxy.SYSTEMS) {
+            art.fill.color = if (n < s.system || s.lit) GOLD else if (n == s.system) WHITE else DIM
+            canvas.drawCircle(
+                w / 2 + (n - (Galaxy.SYSTEMS - 1) / 2f) * u * DOT_GAP,
+                u * DOT_Y,
+                u * DOT,
+                art.fill,
+            )
+        }
+        fuel(canvas, s.fuel / Session.FULL, w, h, u)
+        if (energy != null) {
+            for (i in 0 until Battle.ENERGY) {
+                val sprite = art.bitmap(Sprites.SHIP, if (i < energy) Sprites.PALETTE else SPENT)
+                art.drawIn(
+                    canvas,
+                    sprite,
+                    w - u * (MARGIN + i * SHIP_GAP + 1),
+                    h - u * FUEL_Y,
+                    u * SHIP_W,
+                )
+            }
+        }
+    }
+
+    private fun fuel(canvas: Canvas, k: Float, w: Float, h: Float, u: Float) {
+        val x0 = u * MARGIN
+        val y0 = h - u * (FUEL_Y + FUEL_H / 2)
+        val len = w * FUEL_LEN
+        art.fill.color = DIM
+        canvas.drawRect(x0, y0, x0 + len, y0 + u * FUEL_H, art.fill)
+        art.fill.color = if (k > LOW) FUEL_OK else if (k > EMPTY) FUEL_LOW else FUEL_OUT
+        canvas.drawRect(x0, y0, x0 + len * k.coerceIn(0f, 1f), y0 + u * FUEL_H, art.fill)
+    }
+
+    /** Towed home: a little tug pulling her ship across the stars. */
+    fun towed(canvas: Canvas, s: Session, since: Long) {
+        canvas.drawColor(SPACE)
+        art.stars(canvas, s.tick * Battle.DT, TOW_STREAM)
+        val k = (s.tick - since).toFloat() / Session.TOW_TICKS
+        val w = canvas.width.toFloat()
+        val y = canvas.height / 2f
+        val x = -w * TOW_FROM + k * w * (1 + 2 * TOW_FROM)
+        art.fill.color = ROPE
+        canvas.drawRect(x - w * ROPE_LEN, y - 2f, x, y + 2f, art.fill)
+        art.draw(canvas, Sprites.DOCK, x + w * TUG_AHEAD, y, w * TUG)
+        art.draw(canvas, Sprites.SHIP, x - w * ROPE_LEN, y, w * TUG)
+    }
+
+    /** The beacon lit: the tower big in the middle, its lamp shining, rays turning round it. */
+    fun lit(canvas: Canvas, s: Session) {
+        canvas.drawColor(SPACE)
+        art.stars(canvas, s.tick * Battle.DT, LIT_STREAM)
+        val w = canvas.width / 2f
+        val h = canvas.height / 2f
+        art.fill.color = RAY
+        for (i in 0 until RAYS) {
+            val a = i * 2 * Math.PI / RAYS + s.tick * RAY_SPIN
+            canvas.drawLine(
+                w,
+                h * LAMP,
+                w + (kotlin.math.cos(a) * w).toFloat(),
+                h * LAMP + (kotlin.math.sin(a) * w).toFloat(),
+                art.fill.apply { strokeWidth = RAY_W },
+            )
+        }
+        art.draw(canvas, Sprites.BEACON, w, h, h * BEACON)
+    }
+
+    private companion object {
+        const val UNIT = 0.08f
+        const val TEXT = 0.75f
+        const val MARGIN = 0.4f
+        const val BASE = 0.85f
+        const val TROPHY = 0.55f
+        const val TROPHY_Y = 0.55f
+        const val TROPHY_W = 0.7f
+        const val BOUNCE = 0.25f
+        const val BOUNCE_SPEED = 0.2
+        const val DOT = 0.15f
+        const val DOT_GAP = 0.55f
+        const val DOT_Y = 0.55f
+        const val FUEL_Y = 0.6f
+        const val FUEL_H = 0.25f
+        const val FUEL_LEN = 0.25f
+        const val LOW = 0.3f
+        const val EMPTY = 0.12f
+        const val SHIP_GAP = 0.9f
+        const val SHIP_W = 0.7f
+        const val TOW_STREAM = 0.6f
+        const val TOW_FROM = 0.2f
+        const val ROPE_LEN = 0.12f
+        const val TUG_AHEAD = 0.06f
+        const val TUG = 0.09f
+        const val LIT_STREAM = 0.4f
+        const val LAMP = 0.62f
+        const val RAYS = 12
+        const val RAY_SPIN = 0.01
+        const val RAY_W = 6f
+        const val BEACON = 1.3f
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val GOLD = 0xFFFFD54F.toInt()
+        const val DIM = 0x55FFFFFF
+        const val FUEL_OK = 0xFF66BB6A.toInt()
+        const val FUEL_LOW = 0xFFFFCA28.toInt()
+        const val FUEL_OUT = 0xFFE53935.toInt()
+        const val SPACE = 0xFF05051A.toInt()
+        const val ROPE = 0xFFB0BEC5.toInt()
+        const val RAY = 0x55FFD54F
+        val SPENT: Map<Char, Int> =
+            Sprites.PALETTE.mapValues { (k, v) -> if (k == '.') v else 0x55888888 }
+    }
+}
+
+/** The best score, and whether this game has passed the best from before it. */
+class Best(val score: Int, val beaten: Boolean)

@@ -1,0 +1,1 @@
+sed -i 's/get() = FUEL \* (1f + focus)/get() = FUEL/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Warp.kt

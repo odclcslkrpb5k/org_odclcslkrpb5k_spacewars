@@ -1,0 +1,1 @@
+printf 'package org.odclcslkrpb5k.spacewars.core\n\nimport io.kotest.property.Arb\nimport io.kotest.property.arbitrary.double\n\nval nanPlant = Arb.double()\n' > core/src/test/kotlin/org/odclcslkrpb5k/spacewars/core/NanPlant.kt

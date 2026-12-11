@@ -1,0 +1,274 @@
+package org.odclcslkrpb5k.spacewars.core
+
+/** What she is doing now. */
+sealed interface Mode {
+    /** Looking at the star map, choosing where to go. */
+    data object Map : Mode
+
+    /** Jumping to a sector. */
+    data class Jumping(val warp: Warp) : Mode
+
+    /** Fighting the fleet [fleetId] in open space. */
+    data class Fighting(val fleetId: Int, val battle: Battle) : Mode
+
+    /** Flying low over the planet at [cell]. */
+    data class Landing(val cell: Cell, val surface: Surface) : Mode
+
+    /** Her ship being towed home (out of energy or fuel), for [TOW_TICKS]. */
+    data class Towed(val since: Long) : Mode
+
+    /** The beacon lit: the journey done; a celebration, then the map to fly on freely. */
+    data class Lit(val since: Long) : Mode
+}
+
+/** What the screen should play a sound or show a moment for. */
+enum class Happened {
+    JUMPED,
+    ARRIVED,
+    POPPED,
+    HURT,
+    PICKED,
+    DOCKED,
+    ALARM,
+    WON,
+    TOWED,
+    LIT,
+    FIRED,
+}
+
+/** A system as it is now: its fleets left, the planets whose friends she has rescued, an attack. */
+data class SystemState(
+    val fleets: List<Fleet>,
+    val rescued: Set<Cell> = emptySet(),
+    /** Raiders at her planet: the size of the fleet that reached it, or 0. */
+    val attackers: Int = 0,
+)
+
+/**
+ * One game, as the screen runs it: the star systems (made from [seed]), the system she is in and
+ * where, fuel, the ship's energy, her score, and what she is doing ([mode]). Everything lives here
+ * and nowhere else (Crossing's looping-goal bug: a screen's own copy was written back over this).
+ *
+ * On the map a roaming fleet takes a step towards her planet each time a countdown she can see runs
+ * out ([countdown]); one that reaches it attacks it. A tap on a sector she can reach jumps there;
+ * what is there decides what follows: a fleet to fight, a planet to land on (defend, rescue or
+ * dock), a gate to the next system, the beacon. Running out of energy or fuel tows her home: no
+ * game over.
+ */
+class Session(val seed: Long) {
+    val systems: List<StarSystem> = Galaxy.make(seed)
+    private val states = systems.map { SystemState(it.fleets) }.toMutableList()
+
+    var system: Int = 0
+        private set
+
+    var at: Cell = systems[0].entry
+        private set
+
+    var mode: Mode = Mode.Map
+        private set
+
+    var fuel: Float = FULL
+        private set
+
+    var score: Int = 0
+        private set
+
+    /** Ticks until roaming fleets step, counted only on the map. */
+    var countdown: Long = ROAM_TICKS
+        private set
+
+    var tick: Long = 0
+        private set
+
+    /** The beacon has been lit: the journey is done, and she flies on freely. */
+    var lit: Boolean = false
+        private set
+
+    val here: StarSystem
+        get() = systems[system]
+
+    val state: SystemState
+        get() = states[system]
+
+    /**
+     * The sectors she can jump to: any she can reach from where she is through sectors free of
+     * clouds and fleets, and a fleet's sector itself (to fight it).
+     */
+    fun reachable(): Set<Cell> {
+        val fleets = state.fleets.map { it.at }.toSet()
+        val reached = mutableSetOf(at)
+        val queue = ArrayDeque(listOf(at))
+        while (queue.isNotEmpty()) {
+            val c = queue.removeFirst()
+            for (n in Galaxy.neighbours(c)) {
+                if (!here.inside(n) || n in here.clouds || !reached.add(n)) continue
+                if (n !in fleets) queue.addLast(n)
+            }
+        }
+        return reached - at
+    }
+
+    /** A tap on the map at [c]: a jump there, if she is on the map and can reach it. */
+    fun tap(c: Cell) {
+        if (mode == Mode.Map && c in reachable()) mode = Mode.Jumping(Warp(c))
+    }
+
+    /** One tick; [heard] is told what happened, for sounds and moments. */
+    fun step(input: FlightInput, heard: (Happened) -> Unit = {}) {
+        tick++
+        when (val m = mode) {
+            Mode.Map -> mapTick(heard)
+            is Mode.Jumping -> jumpTick(m, input, heard)
+            is Mode.Fighting -> fightTick(m, input, heard)
+            is Mode.Landing -> landTick(m, input, heard)
+            is Mode.Towed -> if (tick - m.since >= TOW_TICKS) home()
+            is Mode.Lit -> if (tick - m.since >= LIT_TICKS) mode = Mode.Map
+        }
+    }
+
+    private fun mapTick(heard: (Happened) -> Unit) {
+        if (--countdown > 0) return
+        countdown = ROAM_TICKS
+        val next = Roaming.step(here, state, at)
+        val began = next.attackers > 0 && state.attackers == 0
+        states[system] = next
+        if (began) heard(Happened.ALARM)
+    }
+
+    private fun jumpTick(m: Mode.Jumping, input: FlightInput, heard: (Happened) -> Unit) {
+        val w = m.warp.step(input)
+        if (!w.done) {
+            mode = Mode.Jumping(w)
+            return
+        }
+        heard(Happened.JUMPED)
+        fuel = (fuel - w.fuel).coerceAtLeast(0f)
+        at = w.to
+        if (fuel <= 0f) return tow(heard)
+        arrive(heard)
+    }
+
+    /** What is where she arrived decides what follows. */
+    private fun arrive(heard: (Happened) -> Unit) {
+        val fleet = state.fleets.firstOrNull { it.at == at }
+        val place = here.places[at]
+        val seed = seed + system * SYSTEM_MIX + tick
+        mode =
+            when {
+                fleet != null -> Mode.Fighting(fleet.id, Battle(fleet.size, seed))
+                place == Place.HOME && state.attackers > 0 ->
+                    Mode.Landing(at, Surface.make(Mission.DEFEND, state.attackers, 0, seed))
+                place == Place.HOME -> Mode.Landing(at, Surface.make(Mission.DOCK, 0, 0, seed))
+                place == Place.RESCUE && at !in state.rescued ->
+                    Mode.Landing(
+                        at,
+                        Surface.make(
+                            Mission.RESCUE,
+                            RESCUE_RAIDERS + system,
+                            FRIENDS + system / 2,
+                            seed,
+                        ),
+                    )
+                place == Place.GATE && system < systems.size - 1 -> {
+                    system++
+                    at = here.entry
+                    countdown = ROAM_TICKS
+                    Mode.Map
+                }
+                place == Place.BEACON -> {
+                    lit = true
+                    heard(Happened.LIT)
+                    Mode.Lit(tick)
+                }
+                else -> Mode.Map
+            }
+        if (mode == Mode.Map) heard(Happened.ARRIVED)
+    }
+
+    private fun fightTick(m: Mode.Fighting, input: FlightInput, heard: (Happened) -> Unit) {
+        val before = m.battle
+        val b = before.step(input)
+        if (b.popped > before.popped) heard(Happened.POPPED)
+        if (b.hitsTaken > before.hitsTaken) heard(Happened.HURT)
+        if (b.fired > before.fired) heard(Happened.FIRED)
+        fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
+        when {
+            b.won -> {
+                score += b.score
+                states[system] = state.copy(fleets = state.fleets.filter { it.id != m.fleetId })
+                heard(Happened.WON)
+                mode = Mode.Map
+            }
+            b.lost || fuel <= 0f -> {
+                score += b.score
+                tow(heard)
+            }
+            else -> mode = Mode.Fighting(m.fleetId, b)
+        }
+    }
+
+    private fun landTick(m: Mode.Landing, input: FlightInput, heard: (Happened) -> Unit) {
+        val before = m.surface
+        val s = before.step(input)
+        if (s.popped > before.popped) heard(Happened.POPPED)
+        if (s.picked > before.picked) heard(Happened.PICKED)
+        if (s.energy < before.energy) heard(Happened.HURT)
+        if (s.fired > before.fired) heard(Happened.FIRED)
+        if (s.mission != Mission.DOCK) fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
+        when {
+            s.done -> {
+                score += s.score
+                landed(m.cell, s.mission, heard)
+                mode = Mode.Map
+            }
+            s.lost || fuel <= 0f -> {
+                score += s.score
+                tow(heard)
+            }
+            else -> mode = Mode.Landing(m.cell, s)
+        }
+    }
+
+    private fun landed(cell: Cell, mission: Mission, heard: (Happened) -> Unit) {
+        when (mission) {
+            Mission.DEFEND -> {
+                states[system] = state.copy(attackers = 0)
+                heard(Happened.WON)
+            }
+            Mission.RESCUE -> {
+                states[system] = state.copy(rescued = state.rescued + cell)
+                heard(Happened.WON)
+            }
+            Mission.DOCK -> {
+                fuel = FULL
+                heard(Happened.DOCKED)
+            }
+        }
+    }
+
+    private fun tow(heard: (Happened) -> Unit) {
+        heard(Happened.TOWED)
+        mode = Mode.Towed(tick)
+    }
+
+    /** Towed home: at her planet, fuel and energy full, on the map. */
+    private fun home() {
+        at = here.home
+        fuel = FULL
+        mode = Mode.Map
+    }
+
+    companion object {
+        const val FULL: Float = 100f
+
+        /** Fuel a tick of flight takes: a full tank lasts several minutes of flying. */
+        const val FLIGHT_FUEL: Float = FULL / (4 * 60 * Battle.RATE)
+        const val ROAM_TICKS: Long = 40L * Battle.RATE
+        const val TOW_TICKS: Long = 3L * Battle.RATE
+        const val LIT_TICKS: Long = 6L * Battle.RATE
+        private const val SYSTEM_MIX = 1_000_003L
+        private const val RESCUE_RAIDERS = 2
+        private const val FRIENDS = 3
+    }
+}

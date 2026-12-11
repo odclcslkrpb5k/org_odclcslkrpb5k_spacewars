@@ -1,0 +1,1 @@
+sed -i 's/const val NEAREST = 0.18f/const val NEAREST = 0.0f/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

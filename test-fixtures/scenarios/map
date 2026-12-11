@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The star map and a first flight, in the galaxy of seed 1 (launched with the seed extra). Its
+# first system: the way in at sector (0,1), a cloud at (3,0), (1,2) and (4,3), a stranded planet at
+# (2,2), her planet at (2,3), fleets at (4,0) and (5,0), the gate at (5,2).
+# The map shows her ship at the way in, her planet and the gate. A tap on an open sector jumps
+# there (the jump's screen, then the map with her ship there). A tap on a fleet jumps into a
+# battle; tilting the tablet right (the sensor's x towards -g) steers her ship to the right.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+BLUE="66 165 245"
+CYAN="77 208 225"
+WARP="10 10 48"
+SPACE="5 5 26"
+failed=0
+level=(0 0 9.8)
+tilt "${level[@]}"
+adb shell am start -W -n $pkg/.MainActivity --el seed 1 >/dev/null
+# Her ship sits a little down and right of her sector's middle.
+ship() { echo $(($(sector_x "$1") + 62)) $(($(sector_y "$2") + 62)); }
+wait_for "the star map" colored $(ship 0 1) $BLUE
+capture map-start
+colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE || { echo "scenario: no planet of hers at (2,3)"; failed=1; }
+colored $(($(sector_x 5) - 6)) $(($(sector_y 2) - 63)) $CYAN || { echo "scenario: no gate at (5,2)"; failed=1; }
+
+tap $(sector_x 1) $(sector_y 1)
+sleep 1
+capture map-jumping
+colored 1900 600 $WARP || colored 1900 400 $WARP || { echo "scenario: no jump after a tap on an open sector"; failed=1; }
+sleep 3
+capture map-arrived
+colored $(ship 1 1) $BLUE || { echo "scenario: her ship is not where she jumped"; failed=1; }
+
+tap $(sector_x 4) $(sector_y 0)
+sleep 4
+capture map-battle
+colored 960 900 $BLUE || { echo "scenario: her ship is not at the front of a battle"; failed=1; }
+tilt -4 0 9.8
+sleep 1.5
+capture map-steered
+tilt "${level[@]}"
+colored 960 900 $BLUE && { echo "scenario: tilting right did not move her ship"; failed=1; }
+x=1500
+found=0
+while [ $x -le 1910 ]; do colored $x 900 $BLUE && found=1 && break; x=$((x + 6)); done
+[ "$found" -eq 1 ] || { echo "scenario: tilting right did not steer her ship to the right"; failed=1; }
+no_errors
+[ "$failed" -eq 0 ] || exit 1
+echo "scenario map: ship, planet and gate on the map; jumped; into a battle; tilt steers right"

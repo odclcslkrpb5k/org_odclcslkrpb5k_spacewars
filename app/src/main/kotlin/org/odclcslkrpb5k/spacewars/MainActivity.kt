@@ -1,0 +1,100 @@
+package org.odclcslkrpb5k.spacewars
+
+import android.app.Activity
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.random.Random
+import org.odclcslkrpb5k.spacewars.adapters.BestStore
+import org.odclcslkrpb5k.spacewars.adapters.TiltSensor
+import org.odclcslkrpb5k.spacewars.core.Outcome
+import org.odclcslkrpb5k.spacewars.core.Session
+
+/**
+ * The game, full screen. Each launch is a new game: new star systems, a score of 0, at the first
+ * system's way in. The best score is read on the disk thread before play begins, and saved there
+ * when the game leaves the screen with a new best. Tilt is read only while the game is on screen.
+ */
+class MainActivity : Activity() {
+    private val tilt by lazy { TiltSensor(this) }
+    private val view by lazy { GameView(this).also { it.tilt = tilt } }
+    private val store by lazy { BestStore(filesDir) }
+    private var loaded = false
+    private var saved = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(view)
+        // A fixed galaxy only for a launch with this extra (adb: the emulator scenarios); the
+        // launcher never sets it, so every game she starts is new.
+        val seed = if (intent.hasExtra(SEED)) intent.getLongExtra(SEED, 0) else Random.nextLong()
+        view.session = Session(seed)
+        disk.execute {
+            val best = store.load()
+            main.post {
+                if (!isDestroyed) {
+                    saved = best
+                    view.best = maxOf(view.best, best)
+                    view.bestBefore = best
+                    loaded = true
+                    if (hasWindowFocus()) view.resume()
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        tilt.start()
+        if (loaded) view.resume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        tilt.stop()
+        view.pause()
+        save()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        view.release()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        window.insetsController?.let {
+            it.hide(WindowInsets.Type.systemBars())
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        if (loaded) view.resume()
+    }
+
+    /** A best score higher than the one on disk is written there. */
+    private fun save() {
+        val best = view.best
+        if (!loaded || best <= saved) return
+        saved = best
+        disk.execute {
+            val done = store.save(best)
+            if (done is Outcome.Err) Log.w(TAG, "best not saved: ${done.error}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "MainActivity"
+
+        /** `adb shell am start -n org.odclcslkrpb5k.spacewars/.MainActivity --el seed 7` */
+        const val SEED = "seed"
+
+        /** The one thread that reads and writes the best score, in the order asked. */
+        val disk: ExecutorService = Executors.newSingleThreadExecutor()
+        val main = Handler(Looper.getMainLooper())
+    }
+}

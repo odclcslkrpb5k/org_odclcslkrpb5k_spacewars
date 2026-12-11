@@ -1,0 +1,1 @@
+sed -i 's/guardUntil = if (hurt) tick + GUARD_TICKS else guardUntil,/guardUntil = guardUntil,/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

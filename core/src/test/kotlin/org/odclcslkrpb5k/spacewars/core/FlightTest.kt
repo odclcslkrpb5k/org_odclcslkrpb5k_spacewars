@@ -1,0 +1,155 @@
+package org.odclcslkrpb5k.spacewars.core
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.property.Arb
+import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.long
+import io.kotest.property.checkAll
+
+private const val THREE_MINUTES = 3 * 60 * Battle.RATE
+
+class FlightTest :
+    StringSpec({
+        "a careful pilot wins every fleet the game makes, with energy to spare" {
+            checkAll(60, Arb.long(), Arb.int(Galaxy.SYSTEMS - 2, Galaxy.SYSTEMS + 8)) { seed, size
+                ->
+                var b = Battle(size, seed)
+                repeat(THREE_MINUTES) { if (!b.won && !b.lost) b = b.step(spacePilot(b)) }
+                check(b.won) {
+                    "seed $seed size $size: ${b.popped} popped of $size in three minutes, energy ${b.energy}"
+                }
+                check(b.energy > 0)
+            }
+        }
+
+        "craft never ram her: they turn back before reaching her ship" {
+            checkAll(Arb.long(), Arb.int(1, 12)) { seed, size ->
+                var b = Battle(size, seed)
+                repeat(THREE_MINUTES / 3) {
+                    b = b.step(FlightInput())
+                    for (c in b.crafts) check(c.at(b.tick).z > 0.15f)
+                }
+            }
+        }
+
+        "the same fleet and the same steering always play out the same way" {
+            checkAll(20, Arb.long(), Arb.int(1, 10)) { seed, size ->
+                fun run(): Battle {
+                    var b = Battle(size, seed)
+                    repeat(2000) { b = b.step(spacePilot(b)) }
+                    return b
+                }
+                run() shouldBe run()
+            }
+        }
+
+        "left alone, her ship is hit, safe a moment after each hit, and towed when its energy is gone" {
+            var b = Battle(8, 3)
+            val hits = mutableListOf<Long>()
+            repeat(THREE_MINUTES) {
+                if (!b.lost) {
+                    val before = b
+                    b = b.step(FlightInput())
+                    if (b.hitsTaken > before.hitsTaken) hits += before.tick
+                }
+            }
+            b.lost shouldBe true
+            hits.size shouldBe Battle.ENERGY
+            hits.zipWithNext().forEach { (a, c) -> check(c - a >= Battle.GUARD_TICKS) }
+        }
+
+        "after a hit she is safe a moment: a second bolt just behind the first does nothing" {
+            val step = 0.55f * Battle.DT
+            val b = Battle(1, 1)
+            val first = Bolt(b.x, b.y, step / 2, 0f, 0f, -step, mine = false)
+            val second = first.copy(z = step / 2 + 10 * step)
+            var w = b.copy(bolts = listOf(first, second))
+            repeat(20) { w = w.step(FlightInput()) }
+            w.hitsTaken shouldBe 1
+            w.energy shouldBe Battle.ENERGY - 1
+        }
+
+        "her cannons fire at most four times a second" {
+            var b = Battle(5, 1)
+            val fired = mutableListOf<Long>()
+            repeat(Battle.RATE * 2) {
+                val before = b
+                b = b.step(FlightInput(fireLeft = true, fireRight = true))
+                if (b.fired > before.fired) fired += before.tick
+            }
+            fired.zipWithNext().forEach { (a, c) -> check(c - a >= Battle.RATE / 4) }
+            check(fired.size >= 7)
+        }
+
+        "a careful pilot completes every planet mission" {
+            checkAll(60, Arb.long(), Arb.int(0, Galaxy.SYSTEMS - 1)) { seed, n ->
+                for (mission in Mission.entries) {
+                    val raiders = if (mission == Mission.DOCK) 0 else 2 + n
+                    val friends = if (mission == Mission.RESCUE) 3 + n / 2 else 0
+                    var s = Surface.make(mission, raiders, friends, seed)
+                    repeat(THREE_MINUTES) { if (!s.done && !s.lost) s = s.step(groundPilot(s)) }
+                    check(s.done) { "$mission seed $seed system $n not done; energy ${s.energy}" }
+                }
+            }
+        }
+
+        "a friend missed comes round again, and nothing starts over" {
+            var s = Surface.make(Mission.RESCUE, 0, 1, 7)
+            // Steer away from the friend for one pass, then towards it.
+            val friend = s.things.single()
+            val away = if (friend.lx > 0) -1f else 1f
+            repeat((Battle.RATE / Surface.SPEED).toInt() + 30) {
+                s = s.step(FlightInput(steerX = away))
+            }
+            s.done shouldBe false
+            repeat(3 * (Battle.RATE / Surface.SPEED).toInt()) {
+                if (!s.done) s = s.step(groundPilot(s))
+            }
+            s.done shouldBe true
+            s.picked shouldBe 1
+        }
+
+        "a jump never fails; keeping the images together saves fuel" {
+            var steady = Warp(Cell(1, 1))
+            var still = Warp(Cell(1, 1))
+            repeat(Warp.TICKS.toInt()) {
+                // Steering towards together: against how far apart they are.
+                steady = steady.step(FlightInput(steerX = (steady.apart * 3f).coerceIn(-1f, 1f)))
+                still = still.step(FlightInput())
+            }
+            steady.done shouldBe true
+            still.done shouldBe true
+            check(steady.fuel < still.fuel) { "${steady.fuel} vs ${still.fuel}" }
+            check(steady.fuel in Warp.FUEL..2 * Warp.FUEL && still.fuel in Warp.FUEL..2 * Warp.FUEL)
+        }
+
+        "tilting the right edge down steers right, the top edge away steers up, every way the screen is turned" {
+            val g = 9.8f
+            val level = 0f to 0f
+            for (rotation in 0..3) {
+                // The gravity the sensor reads, in the device's own axes, for a screen-axis
+                // gravity.
+                fun device(sx: Float, sy: Float): Pair<Float, Float> =
+                    (0..1)
+                        .flatMap { listOf(it) }
+                        .let {
+                            when (rotation) {
+                                0 -> sx to sy
+                                1 -> sy to -sx
+                                2 -> -sx to -sy
+                                else -> -sy to sx
+                            }
+                        }
+                val (rx, ry) = device(-0.4f * g, 0f)
+                val right = Tilt.steer(Tilt.screen(rx, ry, rotation), level)
+                check(right.first > 0f && right.second == 0f) {
+                    "rotation $rotation: right is $right"
+                }
+                val (ux, uy) = device(0f, -0.4f * g)
+                val up = Tilt.steer(Tilt.screen(ux, uy, rotation), level)
+                check(up.second > 0f && up.first == 0f) { "rotation $rotation: up is $up" }
+                Tilt.steer(Tilt.screen(0.2f, 0.2f, rotation), level) shouldBe (0f to 0f)
+            }
+        }
+    })

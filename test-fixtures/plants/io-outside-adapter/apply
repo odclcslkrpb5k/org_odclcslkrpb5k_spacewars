@@ -1,0 +1,1 @@
+printf 'package org.odclcslkrpb5k.spacewars\n\nimport java.io.File\n\nfun plant(): Boolean = File("x").exists()\n' >app/src/main/kotlin/org/odclcslkrpb5k/spacewars/Plant.kt
