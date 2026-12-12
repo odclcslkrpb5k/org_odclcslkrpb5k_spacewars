@@ -1,0 +1,1 @@
+sed -i 's/if (crossing \&\& close \&\& b.tick >= b.guardUntil) hurt = true/if (crossing \&\& close \&\& b.tick < 0) hurt = true/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Swarm.kt

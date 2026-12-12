@@ -71,4 +71,18 @@ class GalaxyTest :
         "a system is made the same every time from its seed" {
             checkAll(Arb.long()) { seed -> Galaxy.make(seed) shouldBe Galaxy.make(seed) }
         }
+
+        "every system has one bug swarm, needing more bugs popped in each later system" {
+            checkAll(30, Arb.long()) { seed ->
+                val sizes =
+                    Galaxy.make(seed).map { system ->
+                        val swarms = system.fleets.filter { it.swarm }
+                        swarms.size shouldBe 1
+                        check(!swarms.single().roams)
+                        swarms.single().size
+                    }
+                sizes.zipWithNext().forEach { (a, b) -> check(b > a) { "$sizes" } }
+                sizes.first() shouldBe Galaxy.SMALLEST_SWARM
+            }
+        }
     })

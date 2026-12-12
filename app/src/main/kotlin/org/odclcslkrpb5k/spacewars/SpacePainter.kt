@@ -14,7 +14,11 @@ import org.odclcslkrpb5k.spacewars.core.Warp
  * her cannons point; and the jump between sectors: stars streaking past and two images of her ship
  * to keep together.
  */
-class SpacePainter(private val art: Art, private val ship: ShipPainter) {
+class SpacePainter(
+    private val art: Art,
+    private val ship: ShipPainter,
+    private val craft: CraftPainter,
+) {
     private val sight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     fun battle(canvas: Canvas, b: Battle) {
@@ -27,12 +31,22 @@ class SpacePainter(private val art: Art, private val ship: ShipPainter) {
         // Farthest first, so nearer craft are drawn over them.
         for (c in b.crafts.sortedByDescending { it.at(b.tick).z }) {
             val p = c.at(b.tick)
+            // A bug flying past her is drawn a little way past her depth, swelling, then gone.
+            if (p.z < PASSING) continue
             val popped = c.poppedAt
             if (popped != null) {
                 burst(canvas, sx(p.x, p.z), sy(p.y, p.z), b.tick - popped, w * CRAFT * scale(p.z))
             } else {
-                val size = w * CRAFT * scale(p.z) * sizeOf(c.kind)
-                art.draw(canvas, Sprites.of(c.kind), sx(p.x, p.z), sy(p.y, p.z), size)
+                val k = scale(p.z)
+                val spot =
+                    Spot(
+                        sx(p.x, p.z),
+                        sy(p.y, p.z),
+                        w * CRAFT * k * sizeOf(c.kind),
+                        p.x * k,
+                        p.y * k,
+                    )
+                craft.draw(canvas, c, b.tick, spot)
             }
         }
         for (bolt in b.bolts) {
@@ -119,6 +133,7 @@ class SpacePainter(private val art: Art, private val ship: ShipPainter) {
             when (kind) {
                 CraftKind.CARRIER -> BIG
                 CraftKind.MINION -> SMALL
+                CraftKind.BUG -> BUG
                 CraftKind.DRONE,
                 CraftKind.DART -> 1f
             }
@@ -129,6 +144,8 @@ class SpacePainter(private val art: Art, private val ship: ShipPainter) {
         const val CRAFT = 0.22f
         const val BIG = 2.2f
         const val SMALL = 0.6f
+        const val BUG = 0.7f
+        const val PASSING = -0.12f
         const val CLIMB = 0.3f
         const val CONFETTI = 24
         const val CONFETTI_REACH = 0.5f

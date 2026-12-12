@@ -1,1 +1,1 @@
-sed -i 's/val y1 = v.y \* cr - v.x \* sr/val y1 = v.y * cr + v.x * sr/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/ShipModel.kt
+sed -i 's/val y1 = v.y \* cr - v.x \* sr/val y1 = v.y * cr + v.x * sr/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Voxels.kt

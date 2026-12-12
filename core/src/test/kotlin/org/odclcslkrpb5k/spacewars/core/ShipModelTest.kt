@@ -18,7 +18,7 @@ private val BELLY = setOf('b', 's')
 
 /** The share of what shows that is belly. */
 private fun belly(view: View): Float {
-    val seen = shows(ShipModel.place(ShipModel.VOXELS, view)).values
+    val seen = shows(Voxels.place(ShipModel.VOXELS, view)).values
     return seen.count { it in BELLY }.toFloat() / seen.size
 }
 
@@ -30,8 +30,8 @@ class ShipModelTest :
                 val dy = raw.coerceIn(0.6f, 1f)
                 // Mostly top from above, mostly belly from below (a low angle shows a sliver of the
                 // other).
-                val above = belly(ShipModel.viewFrom(0f, dy, 0f))
-                val below = belly(ShipModel.viewFrom(0f, -dy, 0f))
+                val above = belly(Voxels.viewFrom(0f, dy, 0f))
+                val below = belly(Voxels.viewFrom(0f, -dy, 0f))
                 check(above < 0.25f && below > 0.5f && below > 3 * above) {
                     "dy $dy: belly $above above, $below below"
                 }
@@ -40,31 +40,31 @@ class ShipModelTest :
 
         "her nose points towards the middle of the screen" {
             fun nose(view: View): Placed {
-                val placed = ShipModel.place(ShipModel.VOXELS, view)
+                val placed = Voxels.place(ShipModel.VOXELS, view)
                 val tip = ShipModel.VOXELS.maxOf { it.z }
                 return placed[
                     ShipModel.VOXELS.indexOfFirst { it.z == tip }
                         .let { i ->
                             placed.indexOfFirst { p ->
                                 val v = ShipModel.VOXELS[i]
-                                p == ShipModel.place(listOf(v), view).single()
+                                p == Voxels.place(listOf(v), view).single()
                             }
                         }]
             }
-            check(nose(ShipModel.viewFrom(0f, 0.8f, 0f)).y > 0f) { "low: nose not up" }
-            check(nose(ShipModel.viewFrom(0f, -0.8f, 0f)).y < 0f) { "high: nose not down" }
-            check(nose(ShipModel.viewFrom(0.8f, 0.5f, 0f)).x < 0f) { "right: nose not left" }
-            check(nose(ShipModel.viewFrom(-0.8f, 0.5f, 0f)).x > 0f) { "left: nose not right" }
+            check(nose(Voxels.viewFrom(0f, 0.8f, 0f)).y > 0f) { "low: nose not up" }
+            check(nose(Voxels.viewFrom(0f, -0.8f, 0f)).y < 0f) { "high: nose not down" }
+            check(nose(Voxels.viewFrom(0.8f, 0.5f, 0f)).x < 0f) { "right: nose not left" }
+            check(nose(Voxels.viewFrom(-0.8f, 0.5f, 0f)).x > 0f) { "left: nose not right" }
         }
 
         "a roll to the right dips the right wing" {
             checkAll(Arb.float(0.2f, 1.2f, includeNaNs = false)) { raw ->
                 val roll = raw.coerceIn(0.2f, 1.2f)
-                val view = ShipModel.viewFrom(0f, 0.5f, roll)
+                val view = Voxels.viewFrom(0f, 0.5f, roll)
                 val right = ShipModel.VOXELS.filter { it.x == ShipModel.VOXELS.maxOf { v -> v.x } }
                 val left = ShipModel.VOXELS.filter { it.x == ShipModel.VOXELS.minOf { v -> v.x } }
-                val r = ShipModel.place(right, view).map { it.y }.average()
-                val l = ShipModel.place(left, view).map { it.y }.average()
+                val r = Voxels.place(right, view).map { it.y }.average()
+                val l = Voxels.place(left, view).map { it.y }.average()
                 check(r < l) { "roll $roll: right wing at $r, left at $l" }
             }
         }

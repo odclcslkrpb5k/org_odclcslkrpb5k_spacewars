@@ -27,6 +27,7 @@ object Sprites {
             'Y' to 0xFFFFD54F.toInt(), // yellow
             'O' to 0xFFFF8F00.toInt(), // orange
             'R' to 0xFFE53935.toInt(), // red
+            'd' to 0xFF8E1B1B.toInt(), // dark red
             'G' to 0xFF66BB6A.toInt(), // green
             'g' to 0xFF2E7D32.toInt(), // dark green
             'P' to 0xFFF06292.toInt(), // pink
@@ -55,6 +56,27 @@ object Sprites {
                 ".WBBW.WBBW.WBBW.",
                 "WBBW..WOOW..WBBW",
                 ".OO...OOOO...OO.",
+            ),
+        )
+
+    /** A bug swarm on the map: a green mantis seen from above, two pairs of pale wings. */
+    val BUG: Sprite =
+        Sprite(
+            "bug",
+            listOf(
+                "..G........G..",
+                "...G......G...",
+                "....GGGGGG....",
+                "...YGGGGGGY...",
+                ".G...gGGg...G.",
+                "G....gGGg....G",
+                ".CCC.gGGg.CCC.",
+                "CWWCCgGGgCCWWC",
+                ".CCC.gGGg.CCC.",
+                "CWWCCgGGgCCWWC",
+                ".CCC.gGGg.CCC.",
+                ".....gGGg.....",
+                "......gg......",
             ),
         )
 
@@ -301,6 +323,7 @@ object Sprites {
             CraftKind.DART -> DART
             CraftKind.CARRIER -> CARRIER
             CraftKind.MINION -> MINION
+            CraftKind.BUG -> BUG
         }
 
     /** A thing on a planet's ground, by [GroundKind]. */
@@ -327,6 +350,7 @@ object Sprites {
             DART,
             CARRIER,
             MINION,
+            BUG,
             RAIDER,
             FRIEND,
             DOCK,

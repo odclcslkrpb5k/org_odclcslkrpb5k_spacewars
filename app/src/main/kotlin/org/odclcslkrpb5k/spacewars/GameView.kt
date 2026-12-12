@@ -28,8 +28,9 @@ class GameView(context: Context) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val art = Art()
     private val map = MapPainter(art)
-    private val ship = ShipPainter(art)
-    private val space = SpacePainter(art, ship)
+    private val cubes = VoxelPainter(art)
+    private val ship = ShipPainter(cubes)
+    private val space = SpacePainter(art, ship, CraftPainter(art, cubes))
     private val ground = GroundPainter(art, ship)
     private val hud = Hud(art)
     private val speaker = Speaker()

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# A bug swarm, in the galaxy of seed 1: its first system's swarm sits at sector (3,1), shown on the
+# map as a green bug. A tap there jumps into the swarm: green mantis bugs come at her ship.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+failed=0
+tilt 0 0 9.8
+adb shell am start -W -n $pkg/.MainActivity --el seed 1 >/dev/null
+wait_for "the star map" colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) 66 165 245
+capture swarm-map
+x=$(sector_x 3)
+y=$(sector_y 1)
+green_in_box $((x - 70)) $((y - 70)) $((x + 70)) $((y + 70)) || { echo "scenario: no bug on the map at (3,1)"; failed=1; }
+tap "$x" "$y"
+# Bugs anywhere in the view (the map is gone by then: its planet's blue no longer shows).
+inside() { ! colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) 66 165 245 && green_in_box 200 60 1720 1000; }
+watch_for 30 inside || { echo "scenario: no bugs in the swarm"; failed=1; }
+capture swarm-bugs
+no_errors
+[ "$failed" -eq 0 ] || exit 1
+echo "scenario swarm: a bug on the map; a tap there, and green bugs come at her"

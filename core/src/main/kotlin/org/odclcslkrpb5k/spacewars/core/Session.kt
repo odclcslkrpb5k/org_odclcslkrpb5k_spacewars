@@ -194,7 +194,8 @@ class Session(val seed: Long) {
         val seed = seed + system * SYSTEM_MIX + arrivals * ARRIVAL_MIX
         mode =
             when {
-                fleet != null -> Mode.Fighting(fleet.id, Battle(fleet.size, seed))
+                fleet != null ->
+                    Mode.Fighting(fleet.id, Battle(fleet.size, seed, swarm = fleet.swarm))
                 place == Place.HOME && state.attackers > 0 ->
                     Mode.Landing(at, Surface.make(Mission.DEFEND, state.attackers, 0, seed))
                 place == Place.HOME && depotOut -> Mode.Map.also { heard(Happened.DEPOT_OUT) }

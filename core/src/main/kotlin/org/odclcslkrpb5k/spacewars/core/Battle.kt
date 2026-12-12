@@ -28,6 +28,8 @@ private const val CARRIER_FIRES = 2.2f
 private const val MINION_POINTS = 50
 private const val MINION_SPEED = 0.34f
 private const val MINION_FIRES = 1.3f
+private const val BUG_POINTS = 60
+private const val BUG_SPEED = 0.85f
 
 /** The robot craft of a fleet. Each is hit [hits] times to pop, for [points]. Append only. */
 enum class CraftKind(
@@ -49,6 +51,9 @@ enum class CraftKind(
 
     /** A small craft a carrier sends out: it flies and fires on its own. */
     MINION(1, MINION_POINTS, MINION_SPEED, MINION_FIRES),
+
+    /** A mantis bug of a swarm: never fires; zips past her, and hurts if it hits her ship. */
+    BUG(1, BUG_POINTS, BUG_SPEED, 0f),
 }
 
 /**
@@ -65,9 +70,28 @@ data class Craft(
     val poppedAt: Long? = null,
     /** The depth it starts from: the far edge, or (a minion) its carrier's. */
     val from: Float = 1f,
+    /** When her bolts hit it without popping it, oldest first. */
+    val hitTicks: List<Long> = emptyList(),
 ) {
     val flying: Boolean
         get() = poppedAt == null
+
+    /**
+     * How stirred up it is at [tick]: each hit adds up to 1, growing over [STIR_TICKS] (so the
+     * carrier's movement widens smoothly rather than jumping).
+     */
+    fun stirred(tick: Long): Float =
+        hitTicks.sumOf { h -> ((tick - h).toDouble() / STIR_TICKS).coerceIn(0.0, 1.0) }.toFloat()
+
+    /** Its shake from hits in the last [JIGGLE_TICKS] at [tick], across the view, dying away. */
+    fun jiggle(tick: Long): Float =
+        hitTicks
+            .sumOf { h ->
+                val d = tick - h
+                if (d !in 0 until JIGGLE_TICKS) 0.0
+                else sin(d * JIGGLE_SPEED) * JIGGLE * (1.0 - d.toDouble() / JIGGLE_TICKS)
+            }
+            .toFloat()
 
     /**
      * Where it is at [tick]: x and y weaving about its lane, and z (1 far, 0 at her ship) coming
@@ -75,6 +99,7 @@ data class Craft(
      */
     fun at(tick: Long): Space {
         val age = (tick - born) * Battle.DT
+        if (kind == CraftKind.BUG) return bugAt(age)
         val wx = sin(age * WEAVE_X + lx * PHASE) * WEAVE
         val wy = sin(age * WEAVE_Y + ly * PHASE) * WEAVE * HALF
         val z =
@@ -86,12 +111,29 @@ data class Craft(
                 val travel = (age * kind.speed + (1f - from)) % (2 * span)
                 if (travel < span) 1f - travel else NEAREST + (travel - span)
             }
-        val weave = if (kind == CraftKind.DART) 2f else 1f
+        // Darts weave wider; a hit carrier ranges wider the more it is hit, and shakes.
+        val weave =
+            when (kind) {
+                CraftKind.DART -> 2f
+                CraftKind.CARRIER -> 1f + stirred(tick) * STIR_RANGE
+                CraftKind.DRONE,
+                CraftKind.MINION,
+                CraftKind.BUG -> 1f
+            }
+        val shake = jiggle(tick)
         return Space(
-            (lx + wx * weave).coerceIn(-EDGE, EDGE),
-            (ly + wy * weave).coerceIn(-EDGE, EDGE),
+            (lx + wx * weave + shake).coerceIn(-EDGE, EDGE),
+            (ly + wy * weave + shake * HALF).coerceIn(-EDGE, EDGE),
             z,
         )
+    }
+
+    /**
+     * A bug: straight in from [from] past her ship (z below 0), zigzagging about its lane, fast.
+     */
+    private fun bugAt(age: Float): Space {
+        val zig = sin(age * ZIG_SPEED + lx * PHASE) * ZIG
+        return Space(lx + zig, ly + zig * HALF, from - age * kind.speed)
     }
 
     private companion object {
@@ -105,6 +147,13 @@ data class Craft(
         const val CARRIER_BOB = 0.7f
         const val NEAREST = 0.18f
         const val EDGE = 0.9f
+        const val STIR_TICKS = 60.0
+        const val STIR_RANGE = 0.35f
+        const val JIGGLE_TICKS = 24L
+        const val JIGGLE_SPEED = 1.6
+        const val JIGGLE = 0.035
+        const val ZIG_SPEED = 7f
+        const val ZIG = 0.08f
     }
 }
 
@@ -153,13 +202,17 @@ data class Battle(
     val hitsTaken: Int = 0,
     /** How far she is rolled into a turn, -1 (left) to 1 (right), following her steering. */
     val bank: Float = 0f,
+    /**
+     * A bug swarm instead of a robot fleet: bugs keep coming, and [size] of them popped clears it.
+     */
+    val swarm: Boolean = false,
 ) {
     init {
         require(size >= 1) { "size" }
     }
 
     val won: Boolean
-        get() = sent == size && crafts.none { it.flying }
+        get() = if (swarm) popped >= size else sent == size && crafts.none { it.flying }
 
     val lost: Boolean
         get() = energy <= 0
@@ -169,6 +222,7 @@ data class Battle(
 
     fun step(input: FlightInput): Battle {
         if (won || lost) return copy(tick = tick + 1)
+        if (swarm) return Swarm.step(steer(input).fire(input)).fly().copy(tick = tick + 1)
         return steer(input).fire(input).send().release().enemiesFire().fly().copy(tick = tick + 1)
     }
 
@@ -207,14 +261,17 @@ data class Battle(
 
     /**
      * A flying carrier sends out a minion every [RELEASE_TICKS], from where it is, while fewer than
-     * [MOST_MINIONS] of its minions fly.
+     * [MOST_MINIONS] of its minions fly; each hit it has taken sends them sooner, and more of them.
      */
     private fun release(): Battle {
         val carrier =
             crafts.firstOrNull { it.kind == CraftKind.CARRIER && it.flying } ?: return this
-        val age = tick - carrier.born
+        val damage = carrier.kind.hits - carrier.hits
+        val every = (RELEASE_TICKS * (1f - damage * RELEASE_QUICKER)).toLong()
+        val last = crafts.filter { it.kind == CraftKind.MINION }.maxOfOrNull { it.born }
+        val since = tick - (last ?: carrier.born)
         val minions = crafts.count { it.kind == CraftKind.MINION && it.flying }
-        if (age == 0L || age % RELEASE_TICKS != 0L || minions >= MOST_MINIONS) return this
+        if (since < every || minions >= MOST_MINIONS + damage / MORE_EVERY) return this
         val p = carrier.at(tick)
         return copy(crafts = crafts + Craft(CraftKind.MINION, p.x, p.y, tick, from = p.z))
     }
@@ -231,7 +288,7 @@ data class Battle(
                 val p = c.at(tick)
                 val beat = (c.kind.fires * RATE).toLong()
                 val age = tick - c.born
-                val onBeat = age >= beat && (age + i * BEAT_SHIFT) % beat == 0L
+                val onBeat = beat > 0 && age >= beat && (age + i * BEAT_SHIFT) % beat == 0L
                 if (!c.flying || p.z > SEES || !onBeat) return@mapNotNull null
                 // Aimed at where her ship is now: moving on dodges it.
                 val ticks = (p.z / ENEMY_BOLT_STEP).coerceAtLeast(1f)
@@ -273,7 +330,7 @@ data class Battle(
                     val c = craftsNow[hit]
                     val now =
                         if (c.hits <= 1) c.copy(hits = 0, poppedAt = tick)
-                        else c.copy(hits = c.hits - 1)
+                        else c.copy(hits = c.hits - 1, hitTicks = c.hitTicks + tick)
                     if (!now.flying) points += c.kind.points
                     craftsNow = craftsNow.toMutableList().also { it[hit] = now }
                     null
@@ -309,10 +366,15 @@ data class Battle(
         /** A carrier's minions flying at once, and how often it sends one out. */
         const val MOST_MINIONS: Int = 3
         const val RELEASE_TICKS: Long = 3L * RATE
+        private const val RELEASE_QUICKER = 0.07f
+        private const val MORE_EVERY = 3
 
         /** How close, across the view, her bolt must pass a craft to hit it; theirs, her ship. */
         const val HIT: Float = 0.16f
         const val SHIP: Float = 0.12f
+
+        /** How close, across the view, a bug passing her depth must be to hit her ship. */
+        const val BUG_HIT: Float = 0.12f
         const val RELOAD_TICKS: Long = RATE / 4L
         private const val SHIP_START_Y = 0.5f
         const val BANK_EASE: Float = 0.12f

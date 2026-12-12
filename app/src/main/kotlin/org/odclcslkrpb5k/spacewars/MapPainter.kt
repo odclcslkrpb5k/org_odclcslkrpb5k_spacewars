@@ -11,9 +11,9 @@ import org.odclcslkrpb5k.spacewars.core.Sprites
 /**
  * The star map: the system's sectors in a grid under the scores. Each sector shows what is there
  * (her planet, flashing red while attacked; stranded planets, green once rescued; the gate; the
- * beacon, its lamp lit once she has reached it; clouds; fleets, roaming ones as darts). Sectors she
- * can jump to glow; her ship sits on hers. Below the grid, a bar runs down to the roaming fleets'
- * next step.
+ * beacon, its lamp lit once she has reached it; clouds; fleets, roaming ones as darts, bug swarms
+ * as bugs). Sectors she can jump to glow; her ship sits on hers. Below the grid, a bar runs down to
+ * the roaming fleets' next step.
  */
 class MapPainter(private val art: Art) {
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -91,7 +91,13 @@ class MapPainter(private val art: Art) {
             else -> Unit
         }
         if (fleet != null) {
-            art.draw(canvas, if (fleet.roams) Sprites.DART else Sprites.DRONE, cx, cy, cell * FLEET)
+            val icon =
+                when {
+                    fleet.swarm -> Sprites.BUG
+                    fleet.roams -> Sprites.DART
+                    else -> Sprites.DRONE
+                }
+            art.draw(canvas, icon, cx, cy, cell * FLEET)
         }
         if (place == Place.HOME && s.state.attackers > 0 && flash) {
             edge.color = ALARM

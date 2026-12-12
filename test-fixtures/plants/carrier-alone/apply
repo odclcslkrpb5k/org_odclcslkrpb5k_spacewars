@@ -1,1 +1,1 @@
-sed -i 's/^        val age = tick - carrier.born$/        if (carrier.flying) return this\n        val age = tick - carrier.born/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt
+sed -i 's/^        val damage = carrier.kind.hits - carrier.hits$/        if (carrier.flying) return this\n        val damage = carrier.kind.hits - carrier.hits/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

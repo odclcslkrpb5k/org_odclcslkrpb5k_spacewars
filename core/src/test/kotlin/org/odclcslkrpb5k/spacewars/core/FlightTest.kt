@@ -124,6 +124,59 @@ class FlightTest :
             }
         }
 
+        "a hit carrier shakes at once, then ranges wider the more it is hit" {
+            val calm = Craft(CraftKind.CARRIER, 0f, 0f, born = 0)
+            val hit = calm.copy(hits = calm.hits - 1, hitTicks = listOf(100L))
+            // Shaken just after the hit, still before it.
+            hit.at(100) shouldBe calm.at(100)
+            val shake = (101L..110L).maxOf { abs(hit.at(it).x - calm.at(it).x) }
+            check(shake > 0.02f) { "a shake of only $shake" }
+            // Hit five times: over the next ten seconds it ranges wider than when calm.
+            val stirred = calm.copy(hits = calm.hits - 5, hitTicks = List(5) { 100L + it * 10 })
+            fun range(c: Craft) = (300L..900L).map { c.at(it).x }.let { it.max() - it.min() }
+            check(range(stirred) > range(calm) * 1.25f) { "${range(stirred)} vs ${range(calm)}" }
+        }
+
+        "a hit carrier sends out minions sooner, and more of them at once" {
+            checkAll(10, Arb.long()) { seed ->
+                fun minions(damage: Int): Int {
+                    var b = Battle(1, seed).step(FlightInput())
+                    val c = b.crafts.single()
+                    val hurt = c.copy(hits = c.hits - damage, hitTicks = List(damage) { 0L })
+                    b = b.copy(crafts = listOf(hurt))
+                    repeat(9 * Battle.RATE) { _ -> b = b.step(FlightInput()) }
+                    return b.crafts.count { it.kind == CraftKind.MINION }
+                }
+                check(minions(9) > minions(0) + 1) { "seed $seed: ${minions(9)} vs ${minions(0)}" }
+            }
+        }
+
+        "a swarm's bugs never fire; they zip past, and one that reaches her ship costs energy" {
+            checkAll(10, Arb.long()) { seed ->
+                var b = Battle(Galaxy.SMALLEST_SWARM, seed, swarm = true)
+                var passed = 0
+                repeat(20 * Battle.RATE) { _ ->
+                    val before = b.crafts.count { it.flying }
+                    b = b.step(FlightInput())
+                    if (b.crafts.count { it.flying } < before) passed++
+                }
+                b.enemyFired shouldBe 0
+                check(passed > 5) { "seed $seed: only $passed bugs went past" }
+                check(b.hitsTaken > 0) { "seed $seed: bugs aimed at her never hit a still ship" }
+            }
+        }
+
+        "a careful pilot clears every swarm the game makes, popping enough bugs" {
+            checkAll(40, Arb.long(), Arb.int(Galaxy.SMALLEST_SWARM, Galaxy.LARGEST_SWARM)) {
+                seed,
+                size ->
+                var b = Battle(size, seed, swarm = true)
+                while (!b.won && !b.lost && b.tick < THREE_MINUTES) b = b.step(spacePilot(b))
+                check(b.won) { "seed $seed size $size: ${b.popped} popped, energy ${b.energy}" }
+                check(b.popped >= size)
+            }
+        }
+
         "her cannons fire at most four times a second" {
             var b = Battle(5, 1)
             val fired = mutableListOf<Long>()

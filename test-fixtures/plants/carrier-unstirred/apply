@@ -1,0 +1,1 @@
+sed -i 's/const val STIR_RANGE = 0.35f/const val STIR_RANGE = 0f/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

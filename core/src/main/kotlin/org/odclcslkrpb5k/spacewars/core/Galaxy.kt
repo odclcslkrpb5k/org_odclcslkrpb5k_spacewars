@@ -21,7 +21,14 @@ enum class Place {
 }
 
 /** A fleet of robot craft: where it waits, whether it roams towards her planet, how many craft. */
-data class Fleet(val id: Int, val at: Cell, val roams: Boolean, val size: Int)
+data class Fleet(
+    val id: Int,
+    val at: Cell,
+    val roams: Boolean,
+    val size: Int,
+    /** A bug swarm (never roams): [size] is how many bugs she must pop to clear it. */
+    val swarm: Boolean = false,
+)
 
 /**
  * One star system: a [Galaxy.COLS] by [Galaxy.ROWS] map of sectors. Clouds block the way; places
@@ -59,6 +66,12 @@ object Galaxy {
     /** Craft in the first system's fleets; each system's fleets have two more. */
     const val SMALLEST_FLEET: Int = 6
     const val LARGEST_FLEET: Int = SMALLEST_FLEET + (SYSTEMS - 1) * 2
+
+    private const val SWARM_STEP = 4
+
+    /** Bugs she must pop to clear the first system's swarm; each system's needs four more. */
+    const val SMALLEST_SWARM: Int = 10
+    const val LARGEST_SWARM: Int = SMALLEST_SWARM + (SYSTEMS - 1) * SWARM_STEP
 
     private const val ATTEMPTS = 1_000
     private const val MIX = 3_000_017L
@@ -102,6 +115,10 @@ object Galaxy {
                 val roams = n >= 1 && i == 0 || n >= ROAM_TWO_FROM && i == 1
                 fleets += Fleet(i, it, roams, SMALLEST_FLEET + n * FLEET_STEP)
             }
+        }
+        // One bug swarm in every system, a bigger infestation each time.
+        free(FLEET_COLS)?.let {
+            fleets += Fleet(count, it, false, SMALLEST_SWARM + n * SWARM_STEP, swarm = true)
         }
         return StarSystem(n, clouds, places, fleets, entry)
     }

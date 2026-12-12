@@ -164,12 +164,14 @@ tilt() { adb emu sensor set acceleration "$1:$2:$3" >/dev/null; }
 sector_x() { echo $((294 + $1 * 222 + 111)); }
 sector_y() { echo $((144 + $1 * 222 + 111)); }
 
-# True when the pixel at (x, y) is clearly red (red over 90, twice the green and the blue).
+# True when the pixel at (x, y) is reddened: red over 60, 20 above the blue and twice the green.
+# The night sky (11 16 51) never is, nor orange; the alarm's red is, for most of its pulse (a
+# stricter test passed only near its peaks, which polling under load missed).
 reddish() {
   fresh
   local r g b
   read -r r g b <<<"$(pixel "$1" "$2")"
-  [ "$r" -gt 90 ] && [ "$r" -gt $((g * 2)) ] && [ "$r" -gt $((b * 2)) ]
+  [ "$r" -gt 60 ] && [ "$r" -gt $((b + 20)) ] && [ "$r" -gt $((g * 2)) ]
 }
 
 # A quick capture, the raw pixels only (no picture to look at): for polling short moments.
@@ -215,6 +217,22 @@ belly_in_box() {
       tail -c +$((header + (y * width + $1) * 4 + 1)) "$raw" | head -c $((($3 - $1 + 1) * 4)) |
         od -An -v -tu1 -w4 |
         awk '$3 > 110 && $1 * 4 < $3 && $2 * 10 < $3 * 6 { found = 1; exit } END { exit !found }'
+    ) && return 0
+  done
+  return 1
+}
+
+# True when any pixel in the box (x1,y1)-(x2,y2) (rows every 4 px) is bug green at any shade: green
+# over 100 and well above red and blue (the map's teal sectors and the starfield never are).
+green_in_box() {
+  fresh
+  local y
+  for ((y = $2; y <= $4; y += 4)); do
+    (
+      set +o pipefail
+      tail -c +$((header + (y * width + $1) * 4 + 1)) "$raw" | head -c $((($3 - $1 + 1) * 4)) |
+        od -An -v -tu1 -w4 |
+        awk '$2 > 100 && $2 * 10 > $1 * 14 && $2 * 10 > $3 * 14 { found = 1; exit } END { exit !found }'
     ) && return 0
   done
   return 1
