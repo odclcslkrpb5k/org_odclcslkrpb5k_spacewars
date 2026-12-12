@@ -1,1 +1,1 @@
-sed -i 's/get() = if (swarm) popped >= size else/get() = if (swarm) popped >= size * 100 else/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt
+sed -i 's/val beaten = if (swarm) popped >= size else/val beaten = if (swarm) popped >= size * 100 else/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

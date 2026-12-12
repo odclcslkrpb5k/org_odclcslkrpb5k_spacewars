@@ -1,0 +1,1 @@
+sed -i 's/if (minutes < AFTER_MINUTES) return state/if (minutes >= 0) return state/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Infestation.kt

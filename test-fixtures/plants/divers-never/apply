@@ -1,0 +1,1 @@
+sed -i 's/const val DIVERS: Float = 0.1f/const val DIVERS: Float = 0f/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Swarm.kt

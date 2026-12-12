@@ -3,68 +3,84 @@ package org.odclcslkrpb5k.spacewars.adapters
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.os.Handler
-import android.os.HandlerThread
 import android.util.Log
+import java.util.concurrent.ConcurrentLinkedQueue
 import org.odclcslkrpb5k.spacewars.core.Tone
 import org.odclcslkrpb5k.spacewars.core.Tones
 
 /**
- * Plays the game's [Tones], each from static tracks loaded once ([Tones.voices] of them), on a
- * thread of its own so the game never waits for a sound. A track still sounding is never stopped
- * (cutting a wave mid-cycle clicks); a sound asked for while every copy of it is sounding is
- * skipped. A sound that cannot be set up is logged and stays silent: the game never stops for its
- * sounds. Made on the main thread.
+ * Plays the game's [Tones] through one streaming track, mixing every sound that is sounding on a
+ * thread of its own, so the game never waits for a sound. (A track per sound ran past the tracks an
+ * app may hold once the game had two dozen sounds: some never loaded.) A sound is never cut short;
+ * one asked for while [Tones.voices] copies of it sound is skipped. If the track cannot be set up
+ * it is logged and the game is silent: it never stops for its sounds. Made on the main thread.
  */
 class Speaker {
-    /** A track and its length: a static track's state stays "playing" after its last sample. */
-    private class Voice(val track: AudioTrack, val frames: Int) {
-        val sounding: Boolean
-            get() =
-                track.playState == AudioTrack.PLAYSTATE_PLAYING &&
-                    track.playbackHeadPosition < frames
+    /** A sound being played, and how far through it is. */
+    private class Playing(val tone: Tone) {
+        var at = 0
     }
 
-    private val voices: Map<Tone, List<Voice>> =
-        Tones.ALL.associateWith { t ->
-            List(Tones.voices(t)) { load(t) }.filterNotNull().map { Voice(it, t.samples.size) }
-        }
+    private val asked = ConcurrentLinkedQueue<Tone>()
 
-    /**
-     * Starting a track can block for a moment, and the game loop must not wait on it (a shot's pop
-     * was drawn late, the robot still standing): every play happens on this thread of its own.
-     */
-    private val thread = HandlerThread("sounds").apply { start() }
-    private val sounds = Handler(thread.looper)
+    @Volatile private var running = true
+
+    private val track: AudioTrack? = open()
+    private val thread: Thread? = track?.let { Thread(::mix, "sounds").apply { start() } }
 
     /** Plays [tone] soon, on the sounds thread; returns at once. */
     fun play(tone: Tone) {
-        sounds.post { start(tone) }
+        if (thread != null) asked.add(tone)
     }
 
-    private fun start(tone: Tone) {
-        val voice = voices[tone]?.firstOrNull { !it.sounding } ?: return
-        val track = voice.track
+    /** The sounds thread: each chunk, the sounds asked for join, and all that sound are summed. */
+    private fun mix() {
+        val out = track ?: return
+        val playing = mutableListOf<Playing>()
+        val sum = IntArray(CHUNK)
+        val chunk = ShortArray(CHUNK)
         try {
-            // Finished, not sounding: stopping it now cuts nothing.
-            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
-            track.playbackHeadPosition = 0
-            track.play()
+            out.play()
+            while (running) {
+                while (true) {
+                    val t = asked.poll() ?: break
+                    if (playing.count { it.tone == t } < Tones.voices(t)) playing += Playing(t)
+                }
+                sum.fill(0)
+                for (p in playing) {
+                    val n = minOf(CHUNK, p.tone.samples.size - p.at)
+                    for (i in 0 until n) sum[i] += p.tone.samples[p.at + i]
+                    p.at += n
+                }
+                playing.removeAll { it.at >= it.tone.samples.size }
+                for (i in 0 until CHUNK) {
+                    chunk[i] =
+                        sum[i].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+                // Blocks until the track has room: that paces the loop.
+                out.write(chunk, 0, CHUNK)
+            }
+            out.stop()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "${tone.name} not played: ${e.javaClass.simpleName}")
+            Log.w(TAG, "sounds stopped: ${e.javaClass.simpleName}")
+        } finally {
+            out.release()
         }
     }
 
-    /** Lets every track go, after any play still waiting, then ends the sounds thread. */
+    /** Ends the sounds thread, which lets the track go. */
     fun release() {
-        sounds.post {
-            voices.values.flatten().forEach { it.track.release() }
-            thread.quitSafely()
-        }
+        running = false
     }
 
-    private fun load(tone: Tone): AudioTrack? =
+    private fun open(): AudioTrack? =
         try {
+            val least =
+                AudioTrack.getMinBufferSize(
+                    Tones.RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -79,32 +95,21 @@ class Speaker {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(tone.samples.size * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(maxOf(least, CHUNK * 2 * 2))
                 .build()
-                .let { track ->
-                    val written = track.write(tone.samples, 0, tone.samples.size)
-                    if (written == tone.samples.size) {
-                        track
-                    } else {
-                        // A track that is not whole is let go at once, not kept half loaded.
-                        track.release()
-                        Log.w(
-                            TAG,
-                            "${tone.name} not loaded: wrote $written of ${tone.samples.size}",
-                        )
-                        null
-                    }
-                }
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "${tone.name} not loaded: ${e.javaClass.simpleName}")
+            Log.w(TAG, "no sound: ${e.javaClass.simpleName}")
             null
         } catch (e: UnsupportedOperationException) {
-            Log.w(TAG, "${tone.name} not loaded: ${e.javaClass.simpleName}")
+            Log.w(TAG, "no sound: ${e.javaClass.simpleName}")
             null
         }
 
     private companion object {
         const val TAG = "Speaker"
+
+        /** Samples mixed at a time: about 23 ms, short enough that a sound starts promptly. */
+        const val CHUNK = 512
     }
 }

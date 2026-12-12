@@ -63,6 +63,12 @@ object EnemyModels {
 
     private val UNDER = mapOf('R' to 'd', 'Y' to 'd', 'V' to 'v', 'S' to 's', 'K' to 'K')
 
+    /** A diving bug's colors: orange and dark red, eyes still yellow. */
+    private val DIVER = mapOf('G' to 'O', 'g' to 'd')
+
+    /** A wild minion, every other flash: red. */
+    private val WILD_RED = mapOf('V' to 'R', 'v' to 'd')
+
     /**
      * The mantis bug's body: abdomen behind (+z, away from her) and thorax, two cubes wide and the
      * thorax two high; a triangular head ahead with yellow eyes at its corners; raptor forelegs
@@ -99,6 +105,17 @@ object EnemyModels {
             CraftKind.MINION -> MINION
             CraftKind.BUG -> bug(tick)
         }
+
+    /** Craft [c]'s model at [tick]: a diving bug orange, a wild minion flashing red. */
+    fun of(c: Craft, tick: Long): List<Voxel> {
+        val model = of(c.kind, tick)
+        return when {
+            c.dives -> model.map { it.copy(color = DIVER[it.color] ?: it.color) }
+            c.wild && (tick / WILD_FLASH_TICKS) % 2 == 0L ->
+                model.map { it.copy(color = WILD_RED[it.color] ?: it.color) }
+            else -> model
+        }
+    }
 
     /**
      * The mantis bug, nose towards her: a long abdomen behind, a thorax, a triangular head with
@@ -158,5 +175,6 @@ object EnemyModels {
     private const val WING_SWING = 0.9f
     private const val WING_BEAT_TICKS = 8L
     private const val LAMPS = 8
+    private const val WILD_FLASH_TICKS = 6L
     private const val LAMP_WIDTH = 0.12f
 }

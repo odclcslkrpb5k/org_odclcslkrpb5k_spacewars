@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -28,6 +29,9 @@ class MainActivity : Activity() {
     private val store by lazy { BestStore(filesDir) }
     private var loaded = false
     private var saved = Saved()
+
+    /** When the game last left the screen (elapsed real time), or 0. */
+    private var pausedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,12 +58,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Away a few minutes or more: bugs spread meanwhile (the game is kept in memory meanwhile).
+        if (pausedAt > 0L) {
+            view.returned((SystemClock.elapsedRealtime() - pausedAt) / MILLIS_PER_MINUTE)
+            pausedAt = 0L
+        }
         tilt.start()
         if (loaded) view.resume()
     }
 
     override fun onPause() {
         super.onPause()
+        pausedAt = SystemClock.elapsedRealtime()
         tilt.stop()
         view.pause()
         save()
@@ -93,6 +103,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "MainActivity"
+        const val MILLIS_PER_MINUTE = 60_000L
 
         /** `adb shell am start -n org.odclcslkrpb5k.spacewars/.MainActivity --el seed 7` */
         const val SEED = "seed"

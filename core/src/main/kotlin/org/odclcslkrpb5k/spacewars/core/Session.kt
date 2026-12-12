@@ -31,7 +31,10 @@ sealed interface Mode {
             get() = if (alarm) Session.ALARM_TICKS else Session.BLAST_TICKS
     }
 
-    /** Her ship being towed home (out of energy or fuel), for [TOW_TICKS]. */
+    /**
+     * Out of energy or fuel: her ship wrecked for [WRECK_TICKS] (adrift, sparking, smoking), then a
+     * tow truck comes and hauls her home, [TOW_TICKS] in all.
+     */
     data class Towed(val since: Long) : Mode
 
     /** The beacon lit: the journey done; a celebration, then the map to fly on freely. */
@@ -55,6 +58,39 @@ enum class Happened {
     DEPOT_HIT,
     DEPOT_OUT,
     BLASTED,
+
+    /** A jump began: the engines roar. */
+    WARPING,
+
+    /** The carrier sent out a minion. */
+    LAUNCHED,
+
+    /** Her bolt hit a craft without popping it. */
+    CLANK,
+
+    /** The carrier blew up. */
+    BOOM,
+
+    /** The carrier's minions went wild. */
+    WILD,
+
+    /** A raider or a craft fired at her. */
+    ENEMY_FIRED,
+
+    /** Out of energy or fuel: her ship is wrecked (the tow truck comes after, with [TOWED]). */
+    WRECKED,
+
+    /** Through a gate into the next system. */
+    GATE,
+
+    /** Roaming fleets took their step. */
+    ROAMED,
+
+    /** New bug swarms appeared while she was away. */
+    INFESTED,
+
+    /** Fuel flowing in. */
+    GLUG,
 }
 
 /** A system as it is now: its fleets left, the planets whose friends she has rescued, an attack. */
@@ -153,11 +189,15 @@ class Session(val seed: Long) {
             is Mode.Refuelling -> refuel(m, heard)
             is Mode.BlastOff -> if (tick - m.since >= m.ticks) mode = Mode.Map
             is Mode.Towed ->
-                // Towed home: at her planet, the tank full, on the map.
-                if (tick - m.since >= TOW_TICKS) {
-                    at = here.home
-                    fuel = FULL
-                    mode = Mode.Map
+                when (tick - m.since) {
+                    WRECK_TICKS -> heard(Happened.TOWED)
+                    // Towed home: at her planet, the tank full, on the map.
+                    in TOW_TICKS..Long.MAX_VALUE -> {
+                        at = here.home
+                        fuel = FULL
+                        mode = Mode.Map
+                    }
+                    else -> Unit
                 }
             is Mode.Lit -> if (tick - m.since >= LIT_TICKS) mode = Mode.Map
         }
@@ -168,11 +208,13 @@ class Session(val seed: Long) {
         countdown = ROAM_TICKS
         val next = Roaming.step(here, state, at)
         val began = next.attackers > 0 && state.attackers == 0
+        if (next.fleets != state.fleets) heard(Happened.ROAMED)
         states[system] = next
         if (began) heard(Happened.ALARM)
     }
 
     private fun jumpTick(m: Mode.Jumping, input: FlightInput, heard: (Happened) -> Unit) {
+        if (m.warp.tick == 0L) heard(Happened.WARPING)
         val w = m.warp.step(input)
         if (!w.done) {
             mode = Mode.Jumping(w)
@@ -195,9 +237,12 @@ class Session(val seed: Long) {
         mode =
             when {
                 fleet != null ->
-                    Mode.Fighting(fleet.id, Battle(fleet.size, seed, swarm = fleet.swarm))
+                    Mode.Fighting(
+                        fleet.id,
+                        Battle(fleet.size, seed, swarm = fleet.swarm, level = system),
+                    )
                 place == Place.HOME && state.attackers > 0 ->
-                    Mode.Landing(at, Surface.make(Mission.DEFEND, state.attackers, 0, seed))
+                    Mode.Landing(at, Surface.make(Mission.DEFEND, state.attackers, 0, seed, system))
                 place == Place.HOME && depotOut -> Mode.Map.also { heard(Happened.DEPOT_OUT) }
                 place == Place.HOME -> Mode.Landing(at, Surface.make(Mission.DOCK, 0, 0, seed))
                 place == Place.RESCUE && at !in state.rescued ->
@@ -208,9 +253,11 @@ class Session(val seed: Long) {
                             RESCUE_RAIDERS + system,
                             FRIENDS + system / 2,
                             seed,
+                            system,
                         ),
                     )
                 place == Place.GATE && system < systems.size - 1 -> {
+                    heard(Happened.GATE)
                     system++
                     at = here.entry
                     countdown = ROAM_TICKS
@@ -229,10 +276,9 @@ class Session(val seed: Long) {
     private fun fightTick(m: Mode.Fighting, input: FlightInput, heard: (Happened) -> Unit) {
         val before = m.battle
         val b = before.step(input)
-        if (b.popped > before.popped) heard(Happened.POPPED)
-        if (b.hitsTaken > before.hitsTaken) heard(Happened.HURT)
-        if (b.fired > before.fired) heard(Happened.FIRED)
-        fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
+        Heard.fight(before, b, heard)
+        // A swarm is a long fight: it burns no fuel, so an empty tank never cuts it short.
+        if (!b.swarm) fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
         when {
             b.won -> {
                 score += b.score
@@ -256,6 +302,7 @@ class Session(val seed: Long) {
         if (s.picked > before.picked) heard(Happened.PICKED)
         if (s.energy < before.energy) heard(Happened.HURT)
         if (s.fired > before.fired) heard(Happened.FIRED)
+        if (s.enemyFired > before.enemyFired) heard(Happened.ENEMY_FIRED)
         if (s.mission != Mission.DOCK) fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
         when {
             s.depotHit -> {
@@ -293,13 +340,26 @@ class Session(val seed: Long) {
         }
     }
 
-    private fun tow(heard: (Happened) -> Unit) {
-        heard(Happened.TOWED)
+    /** Out of energy or fuel: wrecked, then towed home. */
+    private val tow: ((Happened) -> Unit) -> Unit = { heard ->
+        heard(Happened.WRECKED)
         mode = Mode.Towed(tick)
+    }
+
+    /**
+     * She was away [minutes] (the game paused): after a few minutes, a bug swarm or two more in
+     * this system, so there is always something to do when she comes back.
+     */
+    fun infest(minutes: Long, heard: (Happened) -> Unit = {}) {
+        val next = Infestation.spread(here, state, at, minutes, seed + tick)
+        if (next == state) return
+        states[system] = next
+        heard(Happened.INFESTED)
     }
 
     /** Fuel flows in, evenly, until full; then she blasts off. */
     private fun refuel(m: Mode.Refuelling, heard: (Happened) -> Unit) {
+        if ((tick - m.since) % GLUG_TICKS == 0L) heard(Happened.GLUG)
         val k = ((tick - m.since).toFloat() / REFUEL_TICKS).coerceAtMost(1f)
         fuel = m.from + (FULL - m.from) * k
         if (k < 1f) return
@@ -314,7 +374,9 @@ class Session(val seed: Long) {
         /** Fuel a tick of flight takes: a full tank lasts several minutes of flying. */
         const val FLIGHT_FUEL: Float = FULL / (4 * 60 * Battle.RATE)
         const val ROAM_TICKS: Long = 40L * Battle.RATE
-        const val TOW_TICKS: Long = 3L * Battle.RATE
+        const val TOW_TICKS: Long = 8L * Battle.RATE
+        const val WRECK_TICKS: Long = 5L * Battle.RATE / 2
+        private const val GLUG_TICKS = Battle.RATE / 2L
         private const val ARRIVAL_MIX = 7919L
         const val CHEER_TICKS: Long = 2L * Battle.RATE
         const val REFUEL_TICKS: Long = 7L * Battle.RATE / 2

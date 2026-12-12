@@ -28,7 +28,10 @@ class AssetsTest :
             val peak = (Tones.PEAK * Short.MAX_VALUE).toInt() + 1
             for (t in Tones.ALL) {
                 val s = t.samples
-                check(s.size in Tones.RATE / 50..Tones.RATE) { "${t.name}: ${s.size} samples" }
+                // Short, but the jump's roar lasts as long as the jump (three seconds).
+                check(s.size in Tones.RATE / 50..Tones.RATE * 7 / 2) {
+                    "${t.name}: ${s.size} samples"
+                }
                 check(s.all { abs(it.toInt()) <= peak }) { "${t.name} is louder than its peak" }
                 check(s.any { abs(it.toInt()) > peak / 3 }) { "${t.name} is nearly silent" }
                 check(abs(s.first().toInt()) < peak / 20 && abs(s.last().toInt()) < peak / 20) {

@@ -14,7 +14,7 @@ import org.odclcslkrpb5k.spacewars.core.Sprites
  * Over every screen: her score top left; the best top right, gold with a trophy that bounces once
  * she has passed it this game; the systems as dots top middle (filled for those crossed); her fuel
  * as a bar at the bottom; in flight, her energy as small ships; on the map, the tilt sensitivity
- * button. Then the moments: refuelling (a big gauge), towed home, and the beacon lit.
+ * button. Then the moments: refuelling (a big gauge) and the beacon lit.
  */
 class Hud(private val art: Art) {
     fun draw(canvas: Canvas, s: Session, best: Best, energy: Int?) {
@@ -148,20 +148,6 @@ class Hud(private val art: Art) {
         return r.contains(x, y)
     }
 
-    /** Towed home: a little tug pulling her ship across the stars. */
-    fun towed(canvas: Canvas, s: Session, since: Long) {
-        canvas.drawColor(SPACE)
-        art.stars(canvas, s.tick * Battle.DT, TOW_STREAM)
-        val k = (s.tick - since).toFloat() / Session.TOW_TICKS
-        val w = canvas.width.toFloat()
-        val y = canvas.height / 2f
-        val x = -w * TOW_FROM + k * w * (1 + 2 * TOW_FROM)
-        art.fill.color = ROPE
-        canvas.drawRect(x - w * ROPE_LEN, y - 2f, x, y + 2f, art.fill)
-        art.draw(canvas, Sprites.DOCK, x + w * TUG_AHEAD, y, w * TUG)
-        art.draw(canvas, Sprites.SHIP, x - w * ROPE_LEN, y, w * TUG)
-    }
-
     /** The beacon lit: the tower big in the middle, its lamp shining, rays turning round it. */
     fun lit(canvas: Canvas, s: Session) {
         canvas.drawColor(SPACE)
@@ -225,11 +211,6 @@ class Hud(private val art: Art) {
         const val EMPTY = 0.12f
         const val SHIP_GAP = 0.9f
         const val SHIP_W = 0.7f
-        const val TOW_STREAM = 0.6f
-        const val TOW_FROM = 0.2f
-        const val ROPE_LEN = 0.12f
-        const val TUG_AHEAD = 0.06f
-        const val TUG = 0.09f
         const val LIT_STREAM = 0.4f
         const val LAMP = 0.62f
         const val RAYS = 12
@@ -243,7 +224,6 @@ class Hud(private val art: Art) {
         const val FUEL_LOW = 0xFFFFCA28.toInt()
         const val FUEL_OUT = 0xFFE53935.toInt()
         const val SPACE = 0xFF05051A.toInt()
-        const val ROPE = 0xFFB0BEC5.toInt()
         const val RAY = 0x55FFD54F
         val SPENT: Map<Char, Int> =
             Sprites.PALETTE.mapValues { (k, v) -> if (k == '.') v else 0x55888888 }

@@ -67,14 +67,17 @@ object Galaxy {
     const val SMALLEST_FLEET: Int = 6
     const val LARGEST_FLEET: Int = SMALLEST_FLEET + (SYSTEMS - 1) * 2
 
-    private const val SWARM_STEP = 4
+    private const val SWARM_STEP = 8
 
-    /** Bugs she must pop to clear the first system's swarm; each system's needs four more. */
-    const val SMALLEST_SWARM: Int = 10
+    /** Bugs she must pop to clear the first system's swarm; each system's needs eight more. */
+    const val SMALLEST_SWARM: Int = 25
     const val LARGEST_SWARM: Int = SMALLEST_SWARM + (SYSTEMS - 1) * SWARM_STEP
 
     private const val ATTEMPTS = 1_000
     private const val MIX = 3_000_017L
+
+    /** Bugs to pop to clear a swarm in system [n]. */
+    fun swarmSize(n: Int): Int = SMALLEST_SWARM + n * SWARM_STEP
 
     fun make(seed: Long): List<StarSystem> = (0 until SYSTEMS).map { system(seed, it) }
 
@@ -118,7 +121,7 @@ object Galaxy {
         }
         // One bug swarm in every system, a bigger infestation each time.
         free(FLEET_COLS)?.let {
-            fleets += Fleet(count, it, false, SMALLEST_SWARM + n * SWARM_STEP, swarm = true)
+            fleets += Fleet(count, it, false, swarmSize(n), swarm = true)
         }
         return StarSystem(n, clouds, places, fleets, entry)
     }

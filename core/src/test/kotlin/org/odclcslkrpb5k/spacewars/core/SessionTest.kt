@@ -69,7 +69,8 @@ class SessionTest :
             checkAll(10, Arb.long()) { seed ->
                 val s = Session(seed)
                 var guard = 0
-                while (!s.lit && guard++ < 400) {
+                // Bounded by game time too: a fight that cannot be won must fail here, not hang.
+                while (!s.lit && guard++ < 400 && s.tick < 40L * 60 * Battle.RATE) {
                     s.flyUntilMap()
                     if (s.lit) break
                     // Fuel first when low; else the way to the exit; else fight what blocks it.
@@ -238,6 +239,51 @@ class SessionTest :
                         s.flyUntilMap()
                         s.depotOut shouldBe false
                     }
+                }
+            }
+        }
+
+        "a wreck shows a while before the tow truck comes; then home, in about eight seconds" {
+            val s = Session(4)
+            var guard = 0
+            while (s.mode !is Mode.Towed && guard++ < 1000) {
+                s.flyUntilMap(Warp.TICKS.toInt() + 2)
+                val empty =
+                    s.reachable().firstOrNull { c ->
+                        s.state.fleets.none { it.at == c } && c !in s.here.places
+                    }
+                s.tap(empty ?: break)
+                repeat(Warp.TICKS.toInt() + 1) { s.step(FlightInput(steerX = 1f)) }
+            }
+            s.mode.shouldBeInstanceOf<Mode.Towed>()
+            var towedAt = -1
+            var ticks = 0
+            while (s.mode is Mode.Towed && ticks < 20 * Battle.RATE) {
+                s.step(FlightInput()) { h -> if (h == Happened.TOWED) towedAt = ticks }
+                ticks++
+            }
+            check(towedAt in 2 * Battle.RATE..3 * Battle.RATE) { "the tow truck came at $towedAt" }
+            check(ticks in 6 * Battle.RATE..10 * Battle.RATE) { "home after $ticks ticks" }
+        }
+
+        "away a few minutes, she comes back to a new bug swarm or two; never too many" {
+            checkAll(20, Arb.long()) { seed ->
+                fun swarms(s: Session) = s.state.fleets.count { it.swarm }
+                val s = Session(seed)
+                val before = swarms(s)
+                s.infest(1)
+                swarms(s) shouldBe before
+                var heard = 0
+                s.infest(5) { if (it == Happened.INFESTED) heard++ }
+                swarms(s) shouldBe before + 1
+                heard shouldBe 1
+                s.infest(60)
+                s.infest(60)
+                check(swarms(s) <= 4) { "${swarms(s)} swarms" }
+                val cells = s.state.fleets.map { it.at }
+                cells.toSet().size shouldBe cells.size
+                for (f in s.state.fleets.filter { it.swarm }) {
+                    check(f.at !in s.here.clouds && f.at !in s.here.places && f.at != s.at)
                 }
             }
         }

@@ -3,19 +3,36 @@ package org.odclcslkrpb5k.spacewars.core
 import kotlin.math.abs
 
 /**
- * A bug swarm's part of a battle: bugs keep coming, a few at a time, each aimed near where her ship
- * is when it sets off; they never fire, but one that passes her depth close to her ship costs her a
- * point of energy (unless she is in her safe moment after a hit). Bugs that fly past are gone.
+ * A bug swarm's part of a battle: bugs keep coming, many at a time, spread over the view, and one
+ * in ten dives at her ship; they never fire, but one that passes her depth close to her ship costs
+ * her a point of energy (unless she is in her safe moment after a hit). Bugs that fly past are
+ * gone.
  */
 internal object Swarm {
-    fun step(b: Battle): Battle = pass(send(b))
+    fun step(b: Battle): Battle = pass(dive(send(b)))
+
+    /** Diving bugs, once they are well on their way in, steer at her ship. */
+    private fun dive(b: Battle): Battle {
+        if (b.crafts.none { it.dives && it.flying }) return b
+        return b.copy(
+            crafts =
+                b.crafts.map { c ->
+                    if (c.dives && c.flying && c.at(b.tick).z < DIVE_FROM)
+                        c.towards(b.x, b.y, DIVE_STEP)
+                    else c
+                }
+        )
+    }
 
     private fun send(b: Battle): Battle {
         val flying = b.crafts.count { it.flying && it.kind == CraftKind.BUG }
         if (flying >= AT_ONCE || b.tick < b.sent * SPACING_TICKS) return b
-        val lx = (b.x + spread(b.seed, b.sent, 1)).coerceIn(-EDGE, EDGE)
-        val ly = (b.y + spread(b.seed, b.sent, 2)).coerceIn(-EDGE, EDGE)
-        return b.copy(crafts = b.crafts + Craft(CraftKind.BUG, lx, ly, b.tick), sent = b.sent + 1)
+        // Spread over the whole view, a cloud rather than a line; one in ten dives at her.
+        val lx = spread(b.seed, b.sent, 1).coerceIn(-EDGE, EDGE)
+        val ly = (b.y * NEAR_HER + spread(b.seed, b.sent, 2)).coerceIn(-EDGE, EDGE)
+        val dives = (spread(b.seed, b.sent, DIVE_SALT) + SPREAD) / (2 * SPREAD) < DIVERS
+        val bug = Craft(CraftKind.BUG, lx, ly, b.tick, dives = dives)
+        return b.copy(crafts = b.crafts + bug, sent = b.sent + 1)
     }
 
     private fun pass(b: Battle): Battle {
@@ -48,10 +65,19 @@ internal object Swarm {
     }
 
     /** Bugs flying at once, and the time between one setting off and the next. */
-    const val AT_ONCE: Int = 6
-    const val SPACING_TICKS: Long = Battle.RATE * 9L / 20
+    const val AT_ONCE: Int = 18
+    const val SPACING_TICKS: Long = Battle.RATE / 8L
 
-    private const val SPREAD = 0.35f
+    /** The share of bugs that dive at her. */
+    const val DIVERS: Float = 0.1f
+
+    private const val SPREAD = 0.8f
+    private const val NEAR_HER = 0.3f
+    private const val DIVE_SALT = 3
+    private const val DIVE_FROM = 0.7f
+
+    /** How fast a diving bug turns at her: dodgeable, if she moves. */
+    private const val DIVE_STEP = 0.006f
     private const val EDGE = 0.85f
 
     /** How far behind her a bug is gone. */

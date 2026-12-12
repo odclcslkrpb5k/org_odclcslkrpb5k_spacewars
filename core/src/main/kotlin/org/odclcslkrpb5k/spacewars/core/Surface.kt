@@ -84,6 +84,10 @@ data class Surface(
     val depotHit: Boolean = false,
     /** The planet's look (its craters and mountains), the same every visit to it. */
     val seed: Long = 0,
+    /** How many shots the raiders have fired at her. */
+    val enemyFired: Int = 0,
+    /** How far into the journey (the star system): later raiders are worth more. */
+    val level: Int = 0,
 ) {
     val done: Boolean
         get() =
@@ -134,7 +138,8 @@ data class Surface(
                 val ticks = (p.z / ENEMY_BOLT_STEP).coerceAtLeast(1f)
                 Bolt(p.x, 0f, p.z, (x - p.x) / ticks, 0f, -ENEMY_BOLT_STEP, mine = false)
             }
-        return if (shots.isEmpty()) this else copy(bolts = bolts + shots)
+        return if (shots.isEmpty()) this
+        else copy(bolts = bolts + shots, enemyFired = enemyFired + shots.size)
     }
 
     /** Friends and the dock that reach her ship, within reach, are hers. */
@@ -183,7 +188,7 @@ data class Surface(
                 hit != null -> {
                     thingsNow =
                         thingsNow.toMutableList().also { it[hit] = it[hit].copy(doneAt = tick) }
-                    points += RAIDER_POINTS
+                    points += RAIDER_POINTS * (AWARD_BASE + level) / AWARD_BASE
                     null
                 }
                 next.z > 1f -> null
@@ -223,17 +228,24 @@ data class Surface(
         private const val CANNON = 0.05f
         private const val MY_BOLT_STEP = 1.4f * Battle.DT
         private const val ENEMY_BOLT_STEP = 0.6f * Battle.DT
-        private const val RAIDER_BEAT = 3L * Battle.RATE
+        private const val RAIDER_BEAT = 3L * Battle.RATE / 2
         private const val BEAT_SHIFT = 17L
-        private const val NEAR = 0.3f
-        private const val FAR = 0.8f
+        private const val NEAR = 0.15f
+        private const val FAR = 0.95f
+        private const val AWARD_BASE = 2
         private const val SPACING = 50L
 
         /**
          * A mission's ground: [raiders] raiders and [friends] friends, or the dock, each on its own
          * line, coming into view one after another.
          */
-        fun make(mission: Mission, raiders: Int, friends: Int, seed: Long): Surface {
+        fun make(
+            mission: Mission,
+            raiders: Int,
+            friends: Int,
+            seed: Long,
+            level: Int = 0,
+        ): Surface {
             val lines = listOf(-0.6f, 0.4f, -0.1f, 0.7f, -0.8f, 0.1f, 0.55f, -0.35f)
             fun line(i: Int) = lines[Math.floorMod((seed + i * LINE_STEP).toInt(), lines.size)]
             val things = mutableListOf<GroundThing>()
@@ -244,7 +256,7 @@ data class Surface(
             repeat(raiders) {
                 things += GroundThing(GroundKind.RAIDER, line(it + friends + 2), it * SPACING)
             }
-            return Surface(mission, things, seed = seed)
+            return Surface(mission, things, seed = seed, level = level)
         }
 
         private const val LINE_STEP = 3L

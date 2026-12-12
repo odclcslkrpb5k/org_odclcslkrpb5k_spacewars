@@ -33,6 +33,7 @@ class GameView(context: Context) :
     private val space = SpacePainter(art, ship, CraftPainter(art, cubes))
     private val ground = GroundPainter(art, ship)
     private val hud = Hud(art)
+    private val tow = TowPainter(art, cubes, ship)
     private val speaker = Speaker()
     private var surface = false
     private var running = false
@@ -150,7 +151,7 @@ class GameView(context: Context) :
                         hud.refuel(canvas, s)
                     }
                 is Mode.BlastOff -> null.also { ground.blastOff(canvas, m, s.tick) }
-                is Mode.Towed -> null.also { hud.towed(canvas, s, m.since) }
+                is Mode.Towed -> null.also { tow.draw(canvas, s.tick, m.since) }
                 is Mode.Lit -> null.also { hud.lit(canvas, s) }
             }
         hud.draw(canvas, s, Best(best, beaten = s.score > bestBefore), energy)
@@ -159,7 +160,8 @@ class GameView(context: Context) :
     private fun sound(h: Happened) {
         val tone =
             when (h) {
-                Happened.JUMPED -> null
+                Happened.WARPING -> Tones.WARP
+                Happened.JUMPED -> Tones.SLOW
                 Happened.ARRIVED -> null
                 Happened.POPPED -> Tones.POP
                 Happened.HURT -> Tones.HURT
@@ -167,16 +169,30 @@ class GameView(context: Context) :
                 Happened.DOCKED -> Tones.DOCK
                 Happened.ALARM -> Tones.ALARM
                 Happened.WON -> Tones.WON
-                Happened.TOWED -> Tones.TOW
+                Happened.TOWED -> Tones.TRUCK
                 Happened.LIT -> Tones.LIT
                 Happened.FIRED -> Tones.FIRE
                 Happened.REFUELLED -> Tones.FULL
                 Happened.DEPOT_HIT -> Tones.SIREN
                 Happened.DEPOT_OUT -> Tones.CLOSED
                 Happened.BLASTED -> Tones.LIFT
+                Happened.LAUNCHED -> Tones.LAUNCH
+                Happened.CLANK -> Tones.CLANK
+                Happened.BOOM -> Tones.BOOM
+                Happened.WILD -> Tones.WILD
+                Happened.ENEMY_FIRED -> Tones.ENEMY_FIRE
+                Happened.WRECKED -> Tones.WRECK
+                Happened.GATE -> Tones.GATE
+                Happened.ROAMED -> Tones.ROAM
+                Happened.INFESTED -> Tones.INFEST
+                Happened.GLUG -> Tones.GLUG
             }
         tone?.let(speaker::play)
-        if (h == Happened.JUMPED) speaker.play(Tones.JUMP)
+    }
+
+    /** She was away [minutes] (the game paused): bugs may have spread meanwhile. */
+    fun returned(minutes: Long) {
+        session?.infest(minutes) { sound(it) }
     }
 
     /** The view is gone for good: its sounds are let go. */

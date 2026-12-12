@@ -1,0 +1,1 @@
+sed -i 's/const val WRECK_TICKS: Long = 5L \* Battle.RATE \/ 2/const val WRECK_TICKS: Long = 1L/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Session.kt

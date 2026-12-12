@@ -1,1 +1,1 @@
-sed -i 's/SMALLEST_SWARM + n \* SWARM_STEP, swarm = true)/SMALLEST_SWARM + n * SWARM_STEP, swarm = false)/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Galaxy.kt
+sed -i 's/fleets += Fleet(count, it, false, swarmSize(n), swarm = true)/fleets += Fleet(count, it, false, swarmSize(n), swarm = false)/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Galaxy.kt

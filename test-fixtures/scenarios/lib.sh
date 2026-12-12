@@ -237,3 +237,19 @@ green_in_box() {
   done
   return 1
 }
+
+# True when any pixel in the box (x1,y1)-(x2,y2) (rows every 4 px) is the tow truck's orange at any
+# shade: red over 170, green between 90 and 150, little blue.
+orange_in_box() {
+  fresh
+  local y
+  for ((y = $2; y <= $4; y += 4)); do
+    (
+      set +o pipefail
+      tail -c +$((header + (y * width + $1) * 4 + 1)) "$raw" | head -c $((($3 - $1 + 1) * 4)) |
+        od -An -v -tu1 -w4 |
+        awk '$1 > 170 && $2 > 90 && $2 < 150 && $3 < 40 { found = 1; exit } END { exit !found }'
+    ) && return 0
+  done
+  return 1
+}

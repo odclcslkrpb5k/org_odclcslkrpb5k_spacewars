@@ -23,6 +23,22 @@ class SpacePainter(
 
     fun battle(canvas: Canvas, b: Battle) {
         canvas.drawColor(SPACE)
+        // The carrier's blast shakes the view for a moment.
+        val blast = b.crafts.firstOrNull { it.kind == CraftKind.CARRIER }?.poppedAt
+        val shaking = blast != null && b.tick - blast < SHAKE_TICKS
+        if (shaking) {
+            val left = 1f - (b.tick - blast).toFloat() / SHAKE_TICKS
+            canvas.save()
+            canvas.translate(
+                kotlin.math.sin(b.tick * SHAKE_X) * canvas.width * SHAKE * left,
+                kotlin.math.cos(b.tick * SHAKE_Y) * canvas.height * SHAKE * left,
+            )
+        }
+        paintBattle(canvas, b)
+        if (shaking) canvas.restore()
+    }
+
+    private fun paintBattle(canvas: Canvas, b: Battle) {
         art.stars(canvas, b.tick * Battle.DT, STREAM)
         val w = canvas.width / 2f
         val h = canvas.height / 2f
@@ -34,7 +50,11 @@ class SpacePainter(
             // A bug flying past her is drawn a little way past her depth, swelling, then gone.
             if (p.z < PASSING) continue
             val popped = c.poppedAt
-            if (popped != null) {
+            if (popped != null && c.kind == CraftKind.CARRIER) {
+                val k = scale(p.z)
+                val spot = Spot(sx(p.x, p.z), sy(p.y, p.z), w * CRAFT * k * sizeOf(c.kind), 0f, 0f)
+                craft.explode(canvas, b.tick - popped, spot)
+            } else if (popped != null) {
                 burst(canvas, sx(p.x, p.z), sy(p.y, p.z), b.tick - popped, w * CRAFT * scale(p.z))
             } else {
                 val k = scale(p.z)
@@ -145,6 +165,10 @@ class SpacePainter(
         const val BIG = 2.2f
         const val SMALL = 0.6f
         const val BUG = 0.7f
+        const val SHAKE_TICKS = 40L
+        const val SHAKE = 0.012f
+        const val SHAKE_X = 1.7f
+        const val SHAKE_Y = 2.3f
         const val PASSING = -0.12f
         const val CLIMB = 0.3f
         const val CONFETTI = 24

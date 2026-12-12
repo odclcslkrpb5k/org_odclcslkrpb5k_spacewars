@@ -22,16 +22,20 @@ private const val DART_POINTS = 150
 private const val DART_SPEED = 0.32f
 private const val DART_FIRES = 1.0f
 private const val CARRIER_HITS = 10
-private const val CARRIER_POINTS = 800
+private const val CARRIER_POINTS = 1000
 private const val CARRIER_SPEED = 0.18f
 private const val CARRIER_FIRES = 2.2f
-private const val MINION_POINTS = 50
+private const val MINION_POINTS = 25
 private const val MINION_SPEED = 0.34f
 private const val MINION_FIRES = 1.3f
-private const val BUG_POINTS = 60
+private const val BUG_POINTS = 50
 private const val BUG_SPEED = 0.85f
 
-/** The robot craft of a fleet. Each is hit [hits] times to pop, for [points]. Append only. */
+/**
+ * The robot craft of a fleet, and bugs. Each is hit [hits] times to pop, for [points] (in the first
+ * system; more later, see [Battle.award]): the carrier's minions least, then bugs, then a fleet's
+ * drones and darts, the carrier most. Append only.
+ */
 enum class CraftKind(
     val hits: Int,
     val points: Int,
@@ -72,6 +76,10 @@ data class Craft(
     val from: Float = 1f,
     /** When her bolts hit it without popping it, oldest first. */
     val hitTicks: List<Long> = emptyList(),
+    /** A bug that dive-bombs her: it steers at her ship as it comes. */
+    val dives: Boolean = false,
+    /** A minion whose carrier is gone: it hunts her, firing fast. */
+    val wild: Boolean = false,
 ) {
     val flying: Boolean
         get() = poppedAt == null
@@ -127,6 +135,13 @@ data class Craft(
             z,
         )
     }
+
+    /**
+     * Its lane steered towards ([x], [y]) by up to [step] each way: how a diving bug or a wild
+     * minion hunts her.
+     */
+    fun towards(x: Float, y: Float, step: Float): Craft =
+        copy(lx = lx + (x - lx).coerceIn(-step, step), ly = ly + (y - ly).coerceIn(-step, step))
 
     /**
      * A bug: straight in from [from] past her ship (z below 0), zigzagging about its lane, fast.
@@ -206,13 +221,26 @@ data class Battle(
      * A bug swarm instead of a robot fleet: bugs keep coming, and [size] of them popped clears it.
      */
     val swarm: Boolean = false,
+    /** How far into the journey (the star system, from 0): later fights are worth more. */
+    val level: Int = 0,
 ) {
     init {
         require(size >= 1) { "size" }
     }
 
+    /**
+     * Won once the fleet is beaten (every craft popped) or the swarm cleared (enough bugs popped),
+     * and the last pop has had [SETTLE_TICKS] to play out (the carrier's explosion is seen).
+     */
     val won: Boolean
-        get() = if (swarm) popped >= size else sent == size && crafts.none { it.flying }
+        get() {
+            val beaten = if (swarm) popped >= size else sent == size && crafts.none { it.flying }
+            val last = crafts.maxOfOrNull { it.poppedAt ?: Long.MIN_VALUE } ?: Long.MIN_VALUE
+            return beaten && tick - last >= SETTLE_TICKS
+        }
+
+    /** What popping a craft of [kind] is worth here: its points, more in later systems. */
+    fun award(kind: CraftKind): Int = kind.points * (AWARD_BASE + level) / AWARD_BASE
 
     val lost: Boolean
         get() = energy <= 0
@@ -223,7 +251,8 @@ data class Battle(
     fun step(input: FlightInput): Battle {
         if (won || lost) return copy(tick = tick + 1)
         if (swarm) return Swarm.step(steer(input).fire(input)).fly().copy(tick = tick + 1)
-        return steer(input).fire(input).send().release().enemiesFire().fly().copy(tick = tick + 1)
+        val moved = Wild.hunt(steer(input).fire(input).send().release()).enemiesFire()
+        return Wild.unleash(moved.fly()).copy(tick = tick + 1)
     }
 
     private fun steer(input: FlightInput): Battle =
@@ -286,7 +315,7 @@ data class Battle(
         val newBolts =
             crafts.withIndex().mapNotNull { (i, c) ->
                 val p = c.at(tick)
-                val beat = (c.kind.fires * RATE).toLong()
+                val beat = ((if (c.wild) WILD_FIRES else c.kind.fires) * RATE).toLong()
                 val age = tick - c.born
                 val onBeat = beat > 0 && age >= beat && (age + i * BEAT_SHIFT) % beat == 0L
                 if (!c.flying || p.z > SEES || !onBeat) return@mapNotNull null
@@ -314,7 +343,9 @@ data class Battle(
             val from = c.at(tick)
             val to = c.at(tick + 1)
             val depth = b.z <= from.z && next.z >= to.z
-            c.flying && depth && abs(to.x - b.x) < HIT && abs(to.y - b.y) < HIT
+            // Bugs are small and quick, so her bolts take them from a little wider.
+            val near = if (c.kind == CraftKind.BUG) BUG_TARGET else HIT
+            c.flying && depth && abs(to.x - b.x) < near && abs(to.y - b.y) < near
         }
 
     /** Bolts move: hers pop craft they reach; theirs cost her energy if they reach her ship. */
@@ -331,7 +362,7 @@ data class Battle(
                     val now =
                         if (c.hits <= 1) c.copy(hits = 0, poppedAt = tick)
                         else c.copy(hits = c.hits - 1, hitTicks = c.hitTicks + tick)
-                    if (!now.flying) points += c.kind.points
+                    if (!now.flying) points += award(c.kind)
                     craftsNow = craftsNow.toMutableList().also { it[hit] = now }
                     null
                 }
@@ -367,6 +398,15 @@ data class Battle(
         const val MOST_MINIONS: Int = 3
         const val RELEASE_TICKS: Long = 3L * RATE
         private const val RELEASE_QUICKER = 0.07f
+
+        /** How long after the last pop a won fight is over: time to see it burst. */
+        const val SETTLE_TICKS: Long = 3L * RATE / 2
+
+        /** Points grow by half again for each system along: x1 in the first, x3.5 in the sixth. */
+        private const val AWARD_BASE = 2
+
+        /** Seconds between a wild minion's shots. */
+        private const val WILD_FIRES = 0.4f
         private const val MORE_EVERY = 3
 
         /** How close, across the view, her bolt must pass a craft to hit it; theirs, her ship. */
@@ -374,7 +414,10 @@ data class Battle(
         const val SHIP: Float = 0.12f
 
         /** How close, across the view, a bug passing her depth must be to hit her ship. */
-        const val BUG_HIT: Float = 0.12f
+        const val BUG_HIT: Float = 0.1f
+
+        /** How close her bolt must pass a bug to pop it. */
+        const val BUG_TARGET: Float = 0.24f
         const val RELOAD_TICKS: Long = RATE / 4L
         private const val SHIP_START_Y = 0.5f
         const val BANK_EASE: Float = 0.12f

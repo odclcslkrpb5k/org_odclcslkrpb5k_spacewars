@@ -1,0 +1,1 @@
+sed -i 's/private const val RAIDER_BEAT = 3L \* Battle.RATE \/ 2/private const val RAIDER_BEAT = 3L * Battle.RATE/; s/private const val NEAR = 0.15f/private const val NEAR = 0.3f/; s/private const val FAR = 0.95f/private const val FAR = 0.8f/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Surface.kt

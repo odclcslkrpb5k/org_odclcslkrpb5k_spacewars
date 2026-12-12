@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Wrecked and towed, in the galaxy of seed 1: into the fleet at sector (4,0), and she sits still
+# until her energy is gone. The wreck shows (the battle's energy ships gone, not yet the map), then
+# the tow truck flies in and parks ahead of her (its orange to the right of her ship).
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+BLUE="66 165 245"
+failed=0
+tilt 0 0 9.8
+adb shell am start -W -n $pkg/.MainActivity --el seed 1 >/dev/null
+wait_for "the star map" colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE
+tap $(sector_x 4) $(sector_y 0)
+watch_for 30 in_box 1600 1120 1900 1170 $BLUE || { echo "scenario: no battle (no energy ships)"; failed=1; }
+map() { colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE; }
+wrecked() { ! in_box 1600 1120 1900 1170 $BLUE && ! map; }
+watch_for 60 wrecked || { echo "scenario: she was never wrecked"; failed=1; }
+capture wreck-adrift
+truck() { wrecked && orange_in_box 1200 300 1850 700; }
+watch_for 20 truck || { echo "scenario: no tow truck came"; failed=1; }
+capture wreck-truck
+no_errors
+[ "$failed" -eq 0 ] || exit 1
+echo "scenario wreck: wrecked adrift, then the tow truck parked ahead of her"

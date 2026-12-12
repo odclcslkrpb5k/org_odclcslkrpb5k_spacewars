@@ -1,0 +1,1 @@
+sed -i 's/if (!down || !tame) return b/if (down || !down) return b/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Wild.kt

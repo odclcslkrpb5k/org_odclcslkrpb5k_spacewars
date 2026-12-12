@@ -154,16 +154,22 @@ class FlightTest :
         "a swarm's bugs never fire; they zip past, and one that reaches her ship costs energy" {
             checkAll(10, Arb.long()) { seed ->
                 var b = Battle(Galaxy.SMALLEST_SWARM, seed, swarm = true)
-                var passed = 0
-                repeat(20 * Battle.RATE) { _ ->
-                    val before = b.crafts.count { it.flying }
-                    b = b.step(FlightInput())
-                    if (b.crafts.count { it.flying } < before) passed++
-                }
+                repeat(20 * Battle.RATE) { _ -> b = b.step(FlightInput()) }
+                // Bugs sent but no longer in the battle went past (popped ones stay, to count).
+                val passed = b.sent - b.crafts.size
                 b.enemyFired shouldBe 0
                 check(passed > 5) { "seed $seed: only $passed bugs went past" }
                 check(b.hitsTaken > 0) { "seed $seed: bugs aimed at her never hit a still ship" }
             }
+        }
+
+        "a swarm is cleared by popping as many bugs as it needs, once the last has burst" {
+            val bug = Craft(CraftKind.BUG, 0f, 0f, 0)
+            fun popped(n: Int) = List(n) { bug.copy(hits = 0, poppedAt = 0) }
+            val settled = Battle.SETTLE_TICKS
+            Battle(3, 1, swarm = true, crafts = popped(3), tick = settled).won shouldBe true
+            Battle(3, 1, swarm = true, crafts = popped(2), tick = settled).won shouldBe false
+            Battle(3, 1, swarm = true, crafts = popped(3), tick = settled - 1).won shouldBe false
         }
 
         "a careful pilot clears every swarm the game makes, popping enough bugs" {
@@ -171,10 +177,131 @@ class FlightTest :
                 seed,
                 size ->
                 var b = Battle(size, seed, swarm = true)
-                while (!b.won && !b.lost && b.tick < THREE_MINUTES) b = b.step(spacePilot(b))
+                while (!b.won && !b.lost && b.tick < 5 * THREE_MINUTES / 3) b =
+                    b.step(spacePilot(b))
                 check(b.won) { "seed $seed size $size: ${b.popped} popped, energy ${b.energy}" }
                 check(b.popped >= size)
             }
+        }
+
+        "a swarm is a cloud: a dozen or more bugs at once, and about one in ten dives at her" {
+            checkAll(10, Arb.long()) { seed ->
+                var b = Battle(Galaxy.SMALLEST_SWARM, seed, swarm = true)
+                var most = 0
+                val seen = mutableMapOf<Long, Craft>()
+                repeat(30 * Battle.RATE) { _ ->
+                    b = b.step(spacePilot(b).copy(fireLeft = false, fireRight = false))
+                    most = maxOf(most, b.crafts.count { it.flying })
+                    for (c in b.crafts) seen[c.born] = c
+                }
+                check(most >= 12) { "seed $seed: at most $most bugs at once" }
+                val share = seen.values.count { it.dives }.toFloat() / seen.size
+                check(share in 0.04f..0.18f) { "seed $seed: $share of ${seen.size} dive" }
+            }
+        }
+
+        "a diving bug steers at her ship; the others fly straight on" {
+            checkAll(20, Arb.long()) { seed ->
+                val start = Battle(Galaxy.SMALLEST_SWARM, seed, swarm = true, x = 0.6f, y = 0.6f)
+                val diver = Craft(CraftKind.BUG, -0.6f, -0.6f, 0, dives = true)
+                val plain = diver.copy(dives = false)
+                fun gap(c: Craft): Float {
+                    var b = start.copy(crafts = listOf(c), sent = 1_000_000)
+                    var last = c
+                    repeat(Battle.RATE * 2) { _ ->
+                        b = b.step(FlightInput())
+                        last = b.crafts.firstOrNull() ?: last
+                    }
+                    return abs(last.lx - 0.6f) + abs(last.ly - 0.6f)
+                }
+                check(gap(diver) < gap(plain) - 0.3f) {
+                    "seed $seed: ${gap(diver)} vs ${gap(plain)}"
+                }
+            }
+        }
+
+        "points: the carrier's minions least, then bugs, then fleet craft, the carrier most; more later" {
+            val first = Battle(1, 1)
+            val awards =
+                listOf(CraftKind.MINION, CraftKind.BUG, CraftKind.DRONE, CraftKind.CARRIER).map {
+                    first.award(it)
+                }
+            awards.zipWithNext().forEach { (a, b) -> check(b > a) { "$awards" } }
+            check(first.award(CraftKind.DART) > first.award(CraftKind.BUG))
+            for (kind in CraftKind.entries) {
+                val later = (0 until Galaxy.SYSTEMS).map { Battle(1, 1, level = it).award(kind) }
+                later.zipWithNext().forEach { (a, b) -> check(b > a) { "$kind: $later" } }
+            }
+        }
+
+        "with the carrier gone, its minions go wild: they close in on her and fire far faster" {
+            checkAll(10, Arb.long()) { seed ->
+                var b = Battle(1, seed).copy(x = 0.7f, y = 0.7f)
+                // Bounded: a carrier that never sends minions must fail here, not hang.
+                while (
+                    b.crafts.count { it.kind == CraftKind.MINION } < 2 && b.tick < THREE_MINUTES
+                ) {
+                    b = b.step(FlightInput())
+                }
+                check(b.crafts.count { it.kind == CraftKind.MINION } >= 2) {
+                    "seed $seed: no minions"
+                }
+                fun shots(from: Battle): Pair<Int, Float> {
+                    var w = from
+                    val gap0 =
+                        w.crafts
+                            .filter { it.kind == CraftKind.MINION }
+                            .sumOf { abs(it.lx - 0.7f).toDouble() }
+                    repeat(4 * Battle.RATE) { _ -> w = w.step(FlightInput()) }
+                    val gap1 =
+                        w.crafts
+                            .filter { it.kind == CraftKind.MINION }
+                            .sumOf { abs(it.lx - 0.7f).toDouble() }
+                    return (w.enemyFired - from.enemyFired) to (gap0 - gap1).toFloat()
+                }
+                val tame = b.copy(crafts = b.crafts.filter { it.kind == CraftKind.MINION })
+                val down =
+                    b.copy(
+                        crafts =
+                            b.crafts.map {
+                                if (it.kind == CraftKind.CARRIER)
+                                    it.copy(hits = 0, poppedAt = b.tick)
+                                else it
+                            }
+                    )
+                val (wildShots, closed) = shots(down.step(FlightInput()))
+                val (tameShots, _) = shots(tame)
+                check(
+                    down
+                        .step(FlightInput())
+                        .crafts
+                        .filter { it.kind == CraftKind.MINION }
+                        .all { it.wild }
+                )
+                check(wildShots > tameShots * 2) {
+                    "seed $seed: $wildShots wild vs $tameShots tame shots"
+                }
+                check(closed > 0.2f) { "seed $seed: closed in only $closed" }
+            }
+        }
+
+        "a won fight lasts a moment past the last pop, so the burst is seen" {
+            var b = Battle(1, 1)
+            while (!b.won && b.tick < THREE_MINUTES) b = b.step(spacePilot(b))
+            check(b.won)
+            val last = b.crafts.maxOf { it.poppedAt ?: 0L }
+            check(b.tick - last >= Battle.RATE) { "won ${b.tick - last} ticks after the last pop" }
+        }
+
+        "raiders on a planet fire at her, every second and a half each while they come" {
+            // Ten planets, twenty seconds each: about nine shots each (a beat twice as slow, half).
+            val shots =
+                (1L..10L).sumOf { seed ->
+                    var s = Surface.make(Mission.RESCUE, 4, 2, seed)
+                    repeat(20 * Battle.RATE) { _ -> s = s.step(FlightInput()) }
+                    s.enemyFired
+                }
+            check(shots >= 70) { "only $shots shots on ten planets in twenty seconds each" }
         }
 
         "her cannons fire at most four times a second" {

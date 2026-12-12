@@ -1,0 +1,1 @@
+sed -i 's/fun award(kind: CraftKind): Int = kind.points \* (AWARD_BASE + level) \/ AWARD_BASE/fun award(kind: CraftKind): Int = kind.points/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt
