@@ -89,7 +89,43 @@ object Tones {
             ),
         )
 
-    val ALL: List<Tone> = listOf(JUMP, FIRE, POP, HURT, PICK, DOCK, ALARM, WON, TOW, LIT)
+    /** The tank full: a quick bubbling run up and a bright note. */
+    val FULL: Tone =
+        Tone(
+            "full",
+            notes(
+                listOf(
+                    Note(392.0, 0.06),
+                    Note(494.0, 0.06),
+                    Note(587.0, 0.06),
+                    Note(784.0, 0.06),
+                    Note(988.0, 0.22, wobble = 12.0),
+                )
+            ),
+        )
+
+    /** Blasting off: a long whoosh climbing away. */
+    val LIFT: Tone =
+        Tone("lift", notes(listOf(Note(150.0, 0.9, to = 1200.0, wave = Wave.BUZZ, wobble = 20.0))))
+
+    /** The fuel depot shot: a siren, up and down and up again. */
+    val SIREN: Tone =
+        Tone(
+            "siren",
+            notes(
+                listOf(
+                    Note(500.0, 0.3, to = 900.0, wave = Wave.BUZZ),
+                    Note(900.0, 0.3, to = 500.0, wave = Wave.BUZZ),
+                    Note(500.0, 0.3, to = 900.0, wave = Wave.BUZZ),
+                )
+            ),
+        )
+
+    /** The depot is out of order: two low notes down, a no rather than a punishment. */
+    val CLOSED: Tone = Tone("closed", notes(listOf(Note(330.0, 0.15), Note(247.0, 0.25))))
+
+    val ALL: List<Tone> =
+        listOf(JUMP, FIRE, POP, HURT, PICK, DOCK, ALARM, WON, TOW, LIT, FULL, LIFT, SIREN, CLOSED)
 
     /**
      * How many of [tone] may sound at once. A sound is never cut short (stopping a wave mid-cycle

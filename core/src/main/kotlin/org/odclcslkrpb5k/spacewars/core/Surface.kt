@@ -73,11 +73,17 @@ data class Surface(
     val bolts: List<Bolt> = emptyList(),
     val energy: Int = Battle.ENERGY,
     val guardUntil: Long = 0,
+    /** How far her ship is rolled into a turn, -1 (left) to 1 (right), following her steering. */
+    val bank: Float = 0f,
     val readyAt: Long = 0,
     val score: Int = 0,
     val fired: Int = 0,
     val picked: Int = 0,
     val docked: Boolean = false,
+    /** She shot the fuel depot (the dock): a very bad idea. */
+    val depotHit: Boolean = false,
+    /** The planet's look (its craters and mountains), the same every visit to it. */
+    val seed: Long = 0,
 ) {
     val done: Boolean
         get() =
@@ -94,9 +100,12 @@ data class Surface(
         get() = things.count { it.kind == GroundKind.RAIDER && !it.here }
 
     fun step(input: FlightInput): Surface {
-        if (done || lost) return copy(tick = tick + 1)
+        if (done || lost || depotHit) return copy(tick = tick + 1)
         val steered =
-            copy(x = (x + input.steerX.coerceIn(-1f, 1f) * SHIP_STEP).coerceIn(-EDGE, EDGE))
+            copy(
+                x = (x + input.steerX.coerceIn(-1f, 1f) * SHIP_STEP).coerceIn(-EDGE, EDGE),
+                bank = bank + (input.steerX.coerceIn(-1f, 1f) - bank) * Battle.BANK_EASE,
+            )
         return steered.fire(input).raidersFire().reach().fly().copy(tick = tick + 1)
     }
 
@@ -155,6 +164,8 @@ data class Surface(
         var thingsNow = things
         var points = 0
         var hurt = false
+        var depot = depotHit
+        val dock = things.firstOrNull { it.kind == GroundKind.DOCK }
         val flying = bolts.mapNotNull { b ->
             val next = b.copy(x = b.x + b.dx, z = b.z + b.dz)
             if (!b.mine) {
@@ -165,15 +176,10 @@ data class Surface(
             val hit =
                 thingsNow.indices.firstOrNull { i ->
                     val t = thingsNow[i]
-                    val from = t.at(tick)
-                    val to = t.at(tick + 1)
-                    t.here &&
-                        t.kind == GroundKind.RAIDER &&
-                        b.z <= from.z &&
-                        next.z >= to.z &&
-                        abs(to.x - b.x) < HIT
+                    t.here && t.kind == GroundKind.RAIDER && crosses(b, next, t, HIT)
                 }
             when {
+                dock != null && crosses(b, next, dock, DEPOT) -> null.also { depot = true }
                 hit != null -> {
                     thingsNow =
                         thingsNow.toMutableList().also { it[hit] = it[hit].copy(doneAt = tick) }
@@ -187,16 +193,27 @@ data class Surface(
         return copy(
             bolts = flying,
             things = thingsNow,
+            depotHit = depot,
             score = score + points,
             energy = if (hurt) energy - 1 else energy,
             guardUntil = if (hurt) tick + Battle.GUARD_TICKS else guardUntil,
         )
     }
 
+    /** Whether her bolt [b], moving to [next], reaches [t] this tick within [width] across. */
+    private fun crosses(b: Bolt, next: Bolt, t: GroundThing, width: Float): Boolean {
+        val from = t.at(tick)
+        val to = t.at(tick + 1)
+        return b.z <= from.z && next.z >= to.z && abs(to.x - b.x) < width
+    }
+
     companion object {
         /** How fast the ground comes towards her: the whole view in this many... per second. */
         const val SPEED: Float = 0.3f
         const val HIT: Float = 0.14f
+
+        /** The depot is wide: a bolt anywhere across it hits it. */
+        const val DEPOT: Float = 0.22f
         const val REACH: Float = 0.18f
         const val SHIP: Float = 0.1f
         const val RAIDER_POINTS: Int = 200
@@ -227,7 +244,7 @@ data class Surface(
             repeat(raiders) {
                 things += GroundThing(GroundKind.RAIDER, line(it + friends + 2), it * SPACING)
             }
-            return Surface(mission, things)
+            return Surface(mission, things, seed = seed)
         }
 
         private const val LINE_STEP = 3L

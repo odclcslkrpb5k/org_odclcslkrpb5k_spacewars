@@ -1,0 +1,1 @@
+sed -i 's/private const val SPACING_TICKS = 7L \* RATE \/ 2/private const val SPACING_TICKS = 1L * RATE/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

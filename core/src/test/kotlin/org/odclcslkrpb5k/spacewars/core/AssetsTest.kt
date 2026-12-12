@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.byte
 import io.kotest.property.arbitrary.byteArray
+import io.kotest.property.arbitrary.enum
 import io.kotest.property.arbitrary.int
 import io.kotest.property.checkAll
 import kotlin.math.abs
@@ -44,20 +45,36 @@ class AssetsTest :
             }
         }
 
-        "a best score reads back as written; anything else is an error, never an exception" {
-            checkAll(Arb.int(0, BestCodec.MAX)) { best ->
-                BestCodec.decode(BestCodec.encode(best)) shouldBe Outcome.Ok(best)
+        "the best score and the sensitivity read back as written; anything else is an error" {
+            checkAll(Arb.int(0, BestCodec.MAX), Arb.enum<Sensitivity>()) { best, sensitivity ->
+                val saved = Saved(best, sensitivity)
+                BestCodec.decode(BestCodec.encode(saved)) shouldBe Outcome.Ok(saved)
             }
             checkAll(Arb.byteArray(Arb.int(0, 14), Arb.byte())) { bytes ->
                 val r = BestCodec.decode(bytes)
-                if (r is Outcome.Ok) BestCodec.encode(r.value).toList() shouldBe bytes.toList()
+                if (r is Outcome.Ok && bytes[4].toInt() == BestCodec.VERSION) {
+                    BestCodec.encode(r.value).toList() shouldBe bytes.toList()
+                }
             }
-            val good = BestCodec.encode(5)
+            val good = BestCodec.encode(Saved(5, Sensitivity.QUICK))
             BestCodec.decode(good.copyOf().also { it[0] = 0 }) shouldBe
                 Outcome.Err(BestError.NOT_BEST)
-            BestCodec.decode(good.copyOf().also { it[4] = 2 }) shouldBe
+            BestCodec.decode(good.copyOf().also { it[4] = 3 }) shouldBe
                 Outcome.Err(BestError.UNKNOWN_VERSION)
             BestCodec.decode(good.copyOf().also { it[9] = -1 }) shouldBe
                 Outcome.Err(BestError.OUT_OF_RANGE)
+            BestCodec.decode(good.copyOf().also { it[10] = 9 }) shouldBe
+                Outcome.Err(BestError.OUT_OF_RANGE)
+            // A version 1 file (the best alone) reads with the normal sensitivity.
+            val v1 = byteArrayOf(0x53, 0x50, 0x57, 0x52, 1, 0, 7, 0, 0, 0)
+            BestCodec.decode(v1) shouldBe Outcome.Ok(Saved(7, Sensitivity.NORMAL))
+        }
+
+        "a quicker sensitivity steers more for the same tilt, and the button goes round all three" {
+            val level = 0f to 0f
+            val tilt = -2f to 0f
+            val steers = Sensitivity.entries.map { Tilt.steer(tilt, level, it).first }
+            steers.zipWithNext().forEach { (a, b) -> check(b > a) { "$steers" } }
+            Sensitivity.GENTLE.next().next().next() shouldBe Sensitivity.GENTLE
         }
     })

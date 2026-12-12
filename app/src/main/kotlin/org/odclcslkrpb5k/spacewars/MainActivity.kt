@@ -13,19 +13,21 @@ import kotlin.random.Random
 import org.odclcslkrpb5k.spacewars.adapters.BestStore
 import org.odclcslkrpb5k.spacewars.adapters.TiltSensor
 import org.odclcslkrpb5k.spacewars.core.Outcome
+import org.odclcslkrpb5k.spacewars.core.Saved
 import org.odclcslkrpb5k.spacewars.core.Session
 
 /**
  * The game, full screen. Each launch is a new game: new star systems, a score of 0, at the first
- * system's way in. The best score is read on the disk thread before play begins, and saved there
- * when the game leaves the screen with a new best. Tilt is read only while the game is on screen.
+ * system's way in. The best score and the tilt sensitivity are read on the disk thread before play
+ * begins, and saved there when the game leaves the screen with a new best, or when the sensitivity
+ * changes. Tilt is read only while the game is on screen.
  */
 class MainActivity : Activity() {
     private val tilt by lazy { TiltSensor(this) }
     private val view by lazy { GameView(this).also { it.tilt = tilt } }
     private val store by lazy { BestStore(filesDir) }
     private var loaded = false
-    private var saved = 0
+    private var saved = Saved()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,13 +36,15 @@ class MainActivity : Activity() {
         // launcher never sets it, so every game she starts is new.
         val seed = if (intent.hasExtra(SEED)) intent.getLongExtra(SEED, 0) else Random.nextLong()
         view.session = Session(seed)
+        view.onSensitivity = { save() }
         disk.execute {
-            val best = store.load()
+            val loadedSaved = store.load()
             main.post {
                 if (!isDestroyed) {
-                    saved = best
-                    view.best = maxOf(view.best, best)
-                    view.bestBefore = best
+                    saved = loadedSaved
+                    view.best = maxOf(view.best, loadedSaved.best)
+                    view.bestBefore = loadedSaved.best
+                    view.sensitivity = loadedSaved.sensitivity
                     loaded = true
                     if (hasWindowFocus()) view.resume()
                 }
@@ -76,13 +80,13 @@ class MainActivity : Activity() {
         if (loaded) view.resume()
     }
 
-    /** A best score higher than the one on disk is written there. */
+    /** A higher best score, or a changed sensitivity, is written to the disk. */
     private fun save() {
-        val best = view.best
-        if (!loaded || best <= saved) return
-        saved = best
+        val now = Saved(maxOf(view.best, saved.best), view.sensitivity)
+        if (!loaded || now == saved) return
+        saved = now
         disk.execute {
-            val done = store.save(best)
+            val done = store.save(now)
             if (done is Outcome.Err) Log.w(TAG, "best not saved: ${done.error}")
         }
     }

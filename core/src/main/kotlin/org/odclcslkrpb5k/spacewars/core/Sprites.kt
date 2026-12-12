@@ -58,6 +58,24 @@ object Sprites {
             ),
         )
 
+    /** Her ship rolled right: its right wing dipped away, the underside showing deep blue. */
+    val SHIP_BANKED: Sprite =
+        Sprite(
+            "ship_banked",
+            listOf(
+                ".......WW.......",
+                "......WBBW......",
+                "......WBBb......",
+                ".....WBCCbb.....",
+                "....WBBCCbbb....",
+                "...WBBBBbbbbK...",
+                "..WBBWBBbbKbbK..",
+                ".WBBW.WBbK..Kb..",
+                "WBBW..WOOK...K..",
+                ".OO...OOO.......",
+            ),
+        )
+
     /** A robot drone: a silver saucer with a yellow visor. */
     val DRONE: Sprite =
         Sprite(
@@ -90,21 +108,35 @@ object Sprites {
             ),
         )
 
-    /** A fleet's leader: a big violet saucer with two yellow eyes. */
-    val LEADER: Sprite =
+    /** A fleet's carrier: a big violet ship with a launch bay in its middle. */
+    val CARRIER: Sprite =
         Sprite(
-            "leader",
+            "carrier",
             listOf(
-                ".......VVVVVV.......",
-                ".....VVVVVVVVVV.....",
-                "....VVYYYVVYYYVV....",
-                "...VVVVVVVVVVVVVV...",
-                ".VVVVVVVVVVVVVVVVVV.",
-                "VVvVvVvVvVvVvVvVvVvV",
-                ".vvvvvvvvvvvvvvvvvv.",
-                "...vvvvvvvvvvvvvv...",
-                ".....OO......OO.....",
-                "....O..O....O..O....",
+                "........VVVVVVVV........",
+                ".....VVVVVVVVVVVVVV.....",
+                "...VVVYYVVVVVVVVYYVVV...",
+                ".VVVVVVVVVVVVVVVVVVVVVV.",
+                "VVvVvVvVKKKKKKKKvVvVvVvV",
+                "VVVVVVVVKSSSSSSKVVVVVVVV",
+                ".vvvvvvvKSSSSSSKvvvvvvv.",
+                "..vvvvvvKKKKKKKKvvvvvv..",
+                "....vvvvvvvvvvvvvvvv....",
+                ".....OO..........OO.....",
+                "....O..O........O..O....",
+            ),
+        )
+
+    /** A carrier's minion: a small violet craft. */
+    val MINION: Sprite =
+        Sprite(
+            "minion",
+            listOf(
+                "..VVVV..",
+                ".VYYYYV.",
+                "VVVVVVVV",
+                ".v.vv.v.",
+                "..O..O..",
             ),
         )
 
@@ -285,7 +317,8 @@ object Sprites {
         when (kind) {
             CraftKind.DRONE -> DRONE
             CraftKind.DART -> DART
-            CraftKind.LEADER -> LEADER
+            CraftKind.CARRIER -> CARRIER
+            CraftKind.MINION -> MINION
         }
 
     /** A thing on a planet's ground, by [GroundKind]. */
@@ -308,9 +341,11 @@ object Sprites {
     val ALL: List<Sprite> =
         listOf(
             SHIP,
+            SHIP_BANKED,
             DRONE,
             DART,
-            LEADER,
+            CARRIER,
+            MINION,
             RAIDER,
             FRIEND,
             DOCK,

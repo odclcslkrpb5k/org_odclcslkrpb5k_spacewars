@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Her planet, in the galaxy of seed 6 (her planet at sector (2,3)): its depot lies almost straight
+# ahead of her ship, so flying level docks her and holding fire hits the depot. First visit: docked,
+# the fuel gauge; then the blast-off. Second game: mountains along the horizon and her rocket
+# flames; she holds fire, the depot is hit, and the sky pulses red as she blasts off.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+GREEN="102 187 106"
+MOUNTAIN="27 77 42"
+failed=0
+tilt 0 0 9.8
+start() {
+  adb shell am start -S -W -n $pkg/.MainActivity --el seed 6 >/dev/null
+  wait_for "the star map" colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) 66 165 245
+  tap $(sector_x 2) $(sector_y 3)
+}
+start
+watch_for 40 colored 700 264 $GREEN || { echo "scenario: no fuel gauge while docked"; failed=1; }
+capture planet-refuel
+sleep 5
+capture planet-after
+colored 700 264 $GREEN && { echo "scenario: still refuelling after five seconds"; failed=1; }
+
+start
+# Fire held from the jump on, long enough for any load, so it is already firing when the depot
+# comes (a hold begun after landing was late under load, and she docked instead).
+adb shell input swipe 1800 600 1800 600 20000 &
+fire=$!
+# Checked on quick captures: the red sky lasts three seconds, and a full capture takes over one.
+watch_for 30 in_row 560 0 1919 $MOUNTAIN || { echo "scenario: no mountains along the horizon"; failed=1; }
+in_box 900 1100 1020 1199 255 143 0 || { echo "scenario: no rocket flame under her ship"; failed=1; }
+watch_for 40 reddish 960 60 || { echo "scenario: shooting the depot did not turn the sky red"; failed=1; }
+cp "$OUT_DIR/glance.raw" "$OUT_DIR/planet-alarm.raw"
+wait "$fire" || true
+no_errors
+[ "$failed" -eq 0 ] || exit 1
+echo "scenario planet: docked and refuelled, blasted off; mountains, rocket flames; the depot shot reddens the sky"

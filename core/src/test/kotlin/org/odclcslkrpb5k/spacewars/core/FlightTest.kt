@@ -1,19 +1,23 @@
 package org.odclcslkrpb5k.spacewars.core
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.floats.shouldBeGreaterThan
+import io.kotest.matchers.floats.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
+import kotlin.math.abs
 
 private const val THREE_MINUTES = 3 * 60 * Battle.RATE
 
 class FlightTest :
     StringSpec({
         "a careful pilot wins every fleet the game makes, with energy to spare" {
-            checkAll(60, Arb.long(), Arb.int(Galaxy.SYSTEMS - 2, Galaxy.SYSTEMS + 8)) { seed, size
-                ->
+            checkAll(60, Arb.long(), Arb.int(Galaxy.SMALLEST_FLEET, Galaxy.LARGEST_FLEET)) {
+                seed,
+                size ->
                 var b = Battle(size, seed)
                 repeat(THREE_MINUTES) { if (!b.won && !b.lost) b = b.step(spacePilot(b)) }
                 check(b.won) {
@@ -68,6 +72,56 @@ class FlightTest :
             repeat(20) { w = w.step(FlightInput()) }
             w.hitsTaken shouldBe 1
             w.energy shouldBe Battle.ENERGY - 1
+        }
+
+        "a carrier sends out minions from where it is, a few at a time, and they must be beaten too" {
+            checkAll(20, Arb.long()) { seed ->
+                var b = Battle(1, seed)
+                var most = 0
+                repeat(20 * Battle.RATE) { _ ->
+                    val before = b.crafts.size
+                    b = b.step(FlightInput())
+                    val carrier = b.crafts.first { it.kind == CraftKind.CARRIER }
+                    if (b.crafts.size > before && b.crafts.size > 1) {
+                        val minion = b.crafts.last()
+                        minion.kind shouldBe CraftKind.MINION
+                        val here = carrier.at(b.tick - 1)
+                        abs(minion.at(minion.born).z - here.z) shouldBeLessThan 0.01f
+                    }
+                    most = maxOf(most, b.crafts.count { it.kind == CraftKind.MINION && it.flying })
+                }
+                most shouldBe Battle.MOST_MINIONS
+                b.won shouldBe false
+            }
+        }
+
+        "craft give her a reason to fire: more than one bolt every two seconds comes at her" {
+            checkAll(20, Arb.long()) { seed ->
+                // A pilot who dodges but never fires, so the craft keep coming.
+                var b = Battle(Galaxy.SMALLEST_FLEET, seed)
+                repeat(20 * Battle.RATE) {
+                    b = b.step(spacePilot(b).copy(fireLeft = false, fireRight = false))
+                }
+                check(b.enemyFired > 10) { "seed $seed: ${b.enemyFired} bolts in 20 s" }
+            }
+        }
+
+        "her ship rolls into a turn and levels out after it" {
+            var b = Battle(1, 1)
+            repeat(Battle.RATE / 2) { b = b.step(FlightInput(steerX = 1f)) }
+            b.bank shouldBeGreaterThan 0.9f
+            repeat(Battle.RATE) { b = b.step(FlightInput()) }
+            abs(b.bank) shouldBeLessThan 0.05f
+            repeat(Battle.RATE / 2) { b = b.step(FlightInput(steerX = -1f)) }
+            b.bank shouldBeLessThan -0.9f
+        }
+
+        "fights last: even the first fleet takes a careful pilot twenty seconds (a child longer)" {
+            checkAll(20, Arb.long()) { seed ->
+                var b = Battle(Galaxy.SMALLEST_FLEET, seed)
+                while (!b.won && !b.lost && b.tick < THREE_MINUTES) b = b.step(spacePilot(b))
+                check(b.tick >= 20 * Battle.RATE) { "seed $seed: won in ${b.tick / Battle.RATE} s" }
+            }
         }
 
         "her cannons fire at most four times a second" {

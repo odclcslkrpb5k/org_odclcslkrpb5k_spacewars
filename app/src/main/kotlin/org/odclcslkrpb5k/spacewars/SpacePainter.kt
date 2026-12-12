@@ -3,6 +3,8 @@ package org.odclcslkrpb5k.spacewars
 import android.graphics.Canvas
 import android.graphics.Paint
 import org.odclcslkrpb5k.spacewars.core.Battle
+import org.odclcslkrpb5k.spacewars.core.CraftKind
+import org.odclcslkrpb5k.spacewars.core.Session
 import org.odclcslkrpb5k.spacewars.core.Sprites
 import org.odclcslkrpb5k.spacewars.core.Warp
 
@@ -12,7 +14,7 @@ import org.odclcslkrpb5k.spacewars.core.Warp
  * her cannons point; and the jump between sectors: stars streaking past and two images of her ship
  * to keep together.
  */
-class SpacePainter(private val art: Art) {
+class SpacePainter(private val art: Art, private val ship: ShipPainter) {
     private val sight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     fun battle(canvas: Canvas, b: Battle) {
@@ -29,7 +31,7 @@ class SpacePainter(private val art: Art) {
             if (popped != null) {
                 burst(canvas, sx(p.x, p.z), sy(p.y, p.z), b.tick - popped, w * CRAFT * scale(p.z))
             } else {
-                val size = w * CRAFT * scale(p.z) * if (c.kind.hits > 1) BIG else 1f
+                val size = w * CRAFT * scale(p.z) * sizeOf(c.kind)
                 art.draw(canvas, Sprites.of(c.kind), sx(p.x, p.z), sy(p.y, p.z), size)
             }
         }
@@ -43,7 +45,41 @@ class SpacePainter(private val art: Art) {
         sight.strokeWidth = w * SIGHT_LINE
         canvas.drawCircle(sx(b.x, SIGHT_Z), sy(b.y, SIGHT_Z), w * SIGHT_R, sight)
         val blink = b.tick < b.guardUntil && (b.tick / BLINK) % 2 == 0L
-        if (!blink) art.draw(canvas, Sprites.SHIP, sx(b.x, 0f), sy(b.y, 0f), w * SHIP)
+        if (!blink) {
+            val pose = Pose(b.tick, bank = b.bank, pitch = b.pitch)
+            ship.draw(canvas, sx(b.x, 0f), sy(b.y, 0f), w * SHIP, pose)
+        }
+    }
+
+    /**
+     * A fight won, [age] ticks ago: the stars slowing, her ship doing a barrel roll as it climbs a
+     * little, and confetti bursting out of it.
+     */
+    fun cheer(canvas: Canvas, b: Battle, age: Long) {
+        val k = (age.toFloat() / Session.CHEER_TICKS).coerceIn(0f, 1f)
+        canvas.drawColor(SPACE)
+        art.stars(canvas, b.tick * Battle.DT + age * Battle.DT * (1 - k / 2), STREAM)
+        val w = canvas.width / 2f
+        val h = canvas.height / 2f
+        val x = w + b.x * w
+        val y = h + b.y * h - k * h * CLIMB
+        for (i in 0 until CONFETTI) {
+            val a = i * 2 * Math.PI / CONFETTI
+            val d = k * w * CONFETTI_REACH * (1 + (i % 3) * 0.25f)
+            val px = x + (kotlin.math.cos(a) * d).toFloat()
+            val py = y + (kotlin.math.sin(a) * d).toFloat() + k * k * h * FALL
+            art.fill.color = COLORS[i % COLORS.size]
+            val size = w * PIECE_SIZE
+            canvas.drawRect(px, py, px + size, py + size, art.fill)
+        }
+        val turn = (2 * Math.PI * (k * 2).coerceAtMost(1f)).toFloat()
+        ship.draw(
+            canvas,
+            x,
+            y,
+            w * SHIP,
+            Pose(b.tick + age, pitch = 1f, thrust = 1.5f, turn = turn),
+        )
     }
 
     /** A popped craft: bits flying out from where it was, fading. */
@@ -79,11 +115,35 @@ class SpacePainter(private val art: Art) {
     private companion object {
         fun scale(z: Float) = 1f / (1f + z * DEPTH)
 
+        fun sizeOf(kind: CraftKind) =
+            when (kind) {
+                CraftKind.CARRIER -> BIG
+                CraftKind.MINION -> SMALL
+                CraftKind.DRONE,
+                CraftKind.DART -> 1f
+            }
+
         const val DEPTH = 4f
         const val STREAM = 0.15f
         const val JUMP_STREAM = 1.5f
         const val CRAFT = 0.22f
-        const val BIG = 1.6f
+        const val BIG = 2.2f
+        const val SMALL = 0.6f
+        const val CLIMB = 0.3f
+        const val CONFETTI = 24
+        const val CONFETTI_REACH = 0.5f
+        const val FALL = 0.3f
+        const val PIECE_SIZE = 0.012f
+
+        /** Confetti: yellow, pink, cyan, green, white. */
+        val COLORS =
+            intArrayOf(
+                0xFFFFD54F.toInt(),
+                0xFFF06292.toInt(),
+                0xFF4DD0E1.toInt(),
+                0xFF66BB6A.toInt(),
+                0xFFFFFFFF.toInt(),
+            )
         const val BOLT = 0.018f
         const val SHIP = 0.2f
         const val SIGHT_Z = 0.5f

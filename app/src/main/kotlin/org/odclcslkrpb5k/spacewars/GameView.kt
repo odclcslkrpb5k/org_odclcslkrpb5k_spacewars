@@ -10,6 +10,7 @@ import org.odclcslkrpb5k.spacewars.adapters.TiltSensor
 import org.odclcslkrpb5k.spacewars.core.FlightInput
 import org.odclcslkrpb5k.spacewars.core.Happened
 import org.odclcslkrpb5k.spacewars.core.Mode
+import org.odclcslkrpb5k.spacewars.core.Sensitivity
 import org.odclcslkrpb5k.spacewars.core.Session
 import org.odclcslkrpb5k.spacewars.core.Tilt
 import org.odclcslkrpb5k.spacewars.core.Tones
@@ -27,8 +28,9 @@ class GameView(context: Context) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val art = Art()
     private val map = MapPainter(art)
-    private val space = SpacePainter(art)
-    private val ground = GroundPainter(art)
+    private val ship = ShipPainter(art)
+    private val space = SpacePainter(art, ship)
+    private val ground = GroundPainter(art, ship)
     private val hud = Hud(art)
     private val speaker = Speaker()
     private var surface = false
@@ -41,6 +43,10 @@ class GameView(context: Context) :
 
     /** The tablet's tilt; set before the view is resumed (without it, steering stays level). */
     var tilt: TiltSensor? = null
+
+    /** How much tilt steers fully; the map's button changes it, and [onSensitivity] hears. */
+    var sensitivity: Sensitivity = Sensitivity.NORMAL
+    var onSensitivity: (Sensitivity) -> Unit = {}
 
     /** The game being played; set before the view is resumed. */
     var session: Session? = null
@@ -90,7 +96,7 @@ class GameView(context: Context) :
     private fun gravity() = Tilt.screen(tilt?.gx ?: 0f, tilt?.gy ?: 0f, display?.rotation ?: 0)
 
     private fun input(): FlightInput {
-        val (sx, sy) = Tilt.steer(gravity(), level)
+        val (sx, sy) = Tilt.steer(gravity(), level, sensitivity)
         val w = width.toFloat()
         val left = fingers.values.any { it < w * ZONE }
         val right = fingers.values.any { it > w * (1 - ZONE) }
@@ -118,7 +124,8 @@ class GameView(context: Context) :
 
     /** One tick; a jump beginning a flight sets level to however she holds the tablet now. */
     private fun tick(s: Session) {
-        val flying = s.mode !is Mode.Map && s.mode !is Mode.Towed && s.mode !is Mode.Lit
+        val m = s.mode
+        val flying = m is Mode.Jumping || m is Mode.Fighting || m is Mode.Landing
         if (flying && !wasFlying) level = gravity()
         wasFlying = flying
         s.step(input()) { sound(it) }
@@ -127,10 +134,21 @@ class GameView(context: Context) :
     private fun paint(canvas: android.graphics.Canvas, s: Session) {
         val energy =
             when (val m = s.mode) {
-                Mode.Map -> null.also { map.draw(canvas, s) }
+                Mode.Map ->
+                    null.also {
+                        map.draw(canvas, s)
+                        hud.sensitivity(canvas, sensitivity)
+                    }
                 is Mode.Jumping -> null.also { space.jump(canvas, m.warp) }
                 is Mode.Fighting -> m.battle.energy.also { space.battle(canvas, m.battle) }
                 is Mode.Landing -> m.surface.energy.also { ground.draw(canvas, m.surface) }
+                is Mode.Cheering -> null.also { space.cheer(canvas, m.battle, s.tick - m.since) }
+                is Mode.Refuelling ->
+                    null.also {
+                        ground.refuel(canvas, m, s.tick)
+                        hud.refuel(canvas, s)
+                    }
+                is Mode.BlastOff -> null.also { ground.blastOff(canvas, m, s.tick) }
                 is Mode.Towed -> null.also { hud.towed(canvas, s, m.since) }
                 is Mode.Lit -> null.also { hud.lit(canvas, s) }
             }
@@ -151,6 +169,10 @@ class GameView(context: Context) :
                 Happened.TOWED -> Tones.TOW
                 Happened.LIT -> Tones.LIT
                 Happened.FIRED -> Tones.FIRE
+                Happened.REFUELLED -> Tones.FULL
+                Happened.DEPOT_HIT -> Tones.SIREN
+                Happened.DEPOT_OUT -> Tones.CLOSED
+                Happened.BLASTED -> Tones.LIFT
             }
         tone?.let(speaker::play)
         if (h == Happened.JUMPED) speaker.play(Tones.JUMP)
@@ -180,7 +202,7 @@ class GameView(context: Context) :
             MotionEvent.ACTION_UP -> {
                 fingers.clear()
                 performClick()
-                if (s.mode == Mode.Map) map.cellAt(event.getX(i), event.getY(i))?.let(s::tap)
+                if (s.mode == Mode.Map) mapTap(s, event.getX(i), event.getY(i))
             }
             MotionEvent.ACTION_CANCEL -> fingers.clear()
             else -> Unit
@@ -189,6 +211,15 @@ class GameView(context: Context) :
     }
 
     override fun performClick(): Boolean = super.performClick()
+
+    /** On the map: the sensitivity button changes the setting; a sector jumps there. */
+    private fun mapTap(s: Session, x: Float, y: Float) {
+        if (hud.onSensitivity(x, y, width.toFloat(), height.toFloat())) {
+            sensitivity = sensitivity.next()
+            onSensitivity(sensitivity)
+            speaker.play(Tones.PICK)
+        } else map.cellAt(x, y)?.let(s::tap)
+    }
 
     companion object {
         /** The share of the screen's width at each side where a held finger fires. */

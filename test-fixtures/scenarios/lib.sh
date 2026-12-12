@@ -140,13 +140,21 @@ lit_area() {
 # True when any pixel on row y between x1 and x2 is within 40 of the color r g b.
 in_row() {
   fresh
-  local x r g b
-  for ((x = $2; x <= $3; x += 1)); do
-    read -r r g b <<<"$(pixel "$x" "$1")"
-    [ $((r > $4 ? r - $4 : $4 - r)) -le 40 ] && [ $((g > $5 ? g - $5 : $5 - g)) -le 40 ] &&
-      [ $((b > $6 ? b - $6 : $6 - b)) -le 40 ] && return 0
-  done
-  return 1
+  near "$1" "$2" "$3" 40 "$4" "$5" "$6"
+}
+
+# True when a pixel on row y between x1 and x2 is within $4 of the color r g b ($5 $6 $7). Reads
+# the row at once: a process per pixel took minutes on a loaded machine.
+near() {
+  # Without pipefail here: tail and od are cut off (SIGPIPE) when head or awk stop early, which
+  # pipefail would report as a miss even when the color was found.
+  (
+    set +o pipefail
+    tail -c +$((header + ($1 * width + $2) * 4 + 1)) "$raw" | head -c $((($3 - $2 + 1) * 4)) |
+      od -An -v -tu1 -w4 |
+      awk -v t="$4" -v r="$5" -v g="$6" -v b="$7" 'function d(a, c) { return a > c ? a - c : c - a }
+        d($1, r) <= t && d($2, g) <= t && d($3, b) <= t { found = 1; exit } END { exit !found }'
+  )
 }
 
 # Tilts the emulated tablet: gravity as the sensor reads it, x y z in metres a second squared.
@@ -155,3 +163,40 @@ tilt() { adb emu sensor set acceleration "$1:$2:$3" >/dev/null; }
 # A star-map sector's centre on the screen (sectors 222 px, the grid 294 px in, 144 px down).
 sector_x() { echo $((294 + $1 * 222 + 111)); }
 sector_y() { echo $((144 + $1 * 222 + 111)); }
+
+# True when the pixel at (x, y) is clearly red (red over 90, twice the green and the blue).
+reddish() {
+  fresh
+  local r g b
+  read -r r g b <<<"$(pixel "$1" "$2")"
+  [ "$r" -gt 90 ] && [ "$r" -gt $((g * 2)) ] && [ "$r" -gt $((b * 2)) ]
+}
+
+# A quick capture, the raw pixels only (no picture to look at): for polling short moments.
+glance() {
+  adb exec-out screencap >"$OUT_DIR/glance.raw"
+  raw=$OUT_DIR/glance.raw
+  stale=0
+}
+
+# Polls quick captures for up to $1 seconds until the check after it passes: for moments whose
+# timing shifts with the machine's load (the game runs on its own ticks, not the wall clock).
+# Counted in seconds, not tries: once checks got fast, 80 tries ended before a jump did.
+watch_for() {
+  local until=$((SECONDS + $1))
+  shift
+  while [ "$SECONDS" -lt "$until" ]; do
+    glance
+    "$@" && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# True when any pixel in the box (x1,y1)-(x2,y2) (rows every 4 px) is within 30 of the color r g b.
+in_box() {
+  fresh
+  local y
+  for ((y = $2; y <= $4; y += 4)); do near "$y" "$1" "$3" 30 "$5" "$6" "$7" && return 0; done
+  return 1
+}

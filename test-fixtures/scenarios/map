@@ -22,27 +22,32 @@ capture map-start
 colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE || { echo "scenario: no planet of hers at (2,3)"; failed=1; }
 colored $(($(sector_x 5) - 6)) $(($(sector_y 2) - 63)) $CYAN || { echo "scenario: no gate at (5,2)"; failed=1; }
 
-tap $(sector_x 1) $(sector_y 1)
-sleep 1
-capture map-jumping
-colored 1900 600 $WARP || colored 1900 400 $WARP || { echo "scenario: no jump after a tap on an open sector"; failed=1; }
-sleep 3
-capture map-arrived
-colored $(ship 1 1) $BLUE || { echo "scenario: her ship is not where she jumped"; failed=1; }
+# The tilt sensitivity button (bottom right): two bars of three lit; a tap lights the third.
+GOLD="255 213 79"
+colored 1850 1125 $GOLD && { echo "scenario: the sensitivity starts quick, not normal"; failed=1; }
+colored 1815 1125 $GOLD || { echo "scenario: no sensitivity button"; failed=1; }
+tap 1780 1100
+watch_for 10 colored 1850 1125 $GOLD || { echo "scenario: a tap on the button did not make tilt quicker"; failed=1; }
+capture map-quick
 
+jumping() { colored 1900 600 $WARP || colored 1900 400 $WARP; }
+tap $(sector_x 1) $(sector_y 1)
+watch_for 20 jumping || { echo "scenario: no jump after a tap on an open sector"; failed=1; }
+capture map-jumping
+watch_for 30 colored $(ship 1 1) $BLUE || { echo "scenario: her ship is not where she jumped"; failed=1; }
+capture map-arrived
+
+# Into a battle; tilted right as soon as her ship is seen there (sitting still, she is hit often
+# and soon towed home). Not during the jump: a tilt before its first tick is taken as level.
 tap $(sector_x 4) $(sector_y 0)
-sleep 4
-capture map-battle
-colored 960 900 $BLUE || { echo "scenario: her ship is not at the front of a battle"; failed=1; }
+watch_for 30 in_row 905 930 990 $BLUE || { echo "scenario: her ship is not at the front of a battle"; failed=1; }
 tilt -4 0 9.8
-sleep 1.5
+right() { in_box 1500 820 1910 980 $BLUE; }
+watch_for 30 right || { echo "scenario: tilting right did not steer her ship to the right"; failed=1; }
+# Rolled right, her ship shows the banked picture: its deep blue underside.
+watch_for 15 in_box 1500 820 1919 980 21 101 192 || { echo "scenario: her ship did not roll into the turn"; failed=1; }
 capture map-steered
 tilt "${level[@]}"
-colored 960 900 $BLUE && { echo "scenario: tilting right did not move her ship"; failed=1; }
-x=1500
-found=0
-while [ $x -le 1910 ]; do colored $x 900 $BLUE && found=1 && break; x=$((x + 6)); done
-[ "$found" -eq 1 ] || { echo "scenario: tilting right did not steer her ship to the right"; failed=1; }
 no_errors
 [ "$failed" -eq 0 ] || exit 1
-echo "scenario map: ship, planet and gate on the map; jumped; into a battle; tilt steers right"
+echo "scenario map: ship, planet, gate and sensitivity button on the map; jumped; in a battle tilt steers and rolls right"

@@ -1,0 +1,1 @@
+sed -i 's/bank = bank + (input.steerX.coerceIn(-1f, 1f) - bank) \* BANK_EASE,/bank = bank,/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

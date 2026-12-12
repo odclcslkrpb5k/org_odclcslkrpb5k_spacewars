@@ -1,0 +1,1 @@
+sed -i 's/dock != null \&\& crosses(b, next, dock, DEPOT) -> null.also { depot = true }/dock != null \&\& crosses(b, next, dock, DEPOT) -> null/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Surface.kt

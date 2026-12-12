@@ -56,6 +56,10 @@ object Galaxy {
     const val ROWS: Int = 4
     const val SYSTEMS: Int = 6
 
+    /** Craft in the first system's fleets; each system's fleets have two more. */
+    const val SMALLEST_FLEET: Int = 6
+    const val LARGEST_FLEET: Int = SMALLEST_FLEET + (SYSTEMS - 1) * 2
+
     private const val ATTEMPTS = 1_000
     private const val MIX = 3_000_017L
 
@@ -96,7 +100,7 @@ object Galaxy {
         repeat(count) { i ->
             free(FLEET_COLS)?.let {
                 val roams = n >= 1 && i == 0 || n >= ROAM_TWO_FROM && i == 1
-                fleets += Fleet(i, it, roams, FLEET_FIRST + n)
+                fleets += Fleet(i, it, roams, SMALLEST_FLEET + n * FLEET_STEP)
             }
         }
         return StarSystem(n, clouds, places, fleets, entry)
@@ -154,6 +158,6 @@ object Galaxy {
     private const val CLOUDS_FIRST = 3
     private const val STILL_FIRST = 2
     private const val ROAM_TWO_FROM = 3
-    private const val FLEET_FIRST = 4
+    private const val FLEET_STEP = 2
     private val FLEET_COLS = 2 until COLS
 }

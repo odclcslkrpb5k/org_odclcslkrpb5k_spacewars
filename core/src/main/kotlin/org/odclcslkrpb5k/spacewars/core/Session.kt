@@ -14,6 +14,23 @@ sealed interface Mode {
     /** Flying low over the planet at [cell]. */
     data class Landing(val cell: Cell, val surface: Surface) : Mode
 
+    /** A fight won: the battle held still a moment, with a cheer, for [CHEER_TICKS]. */
+    data class Cheering(val since: Long, val battle: Battle) : Mode
+
+    /** Docked: fuel flowing in from [from] to full over [REFUEL_TICKS]. */
+    data class Refuelling(val since: Long, val from: Float, val surface: Surface) : Mode
+
+    /**
+     * Leaving a planet: the ground slows and stops, and her ship climbs away into the sky, for
+     * [BLAST_TICKS]; with [alarm] (she shot the fuel depot) the sky pulses red, fiercer and
+     * fiercer.
+     */
+    data class BlastOff(val since: Long, val surface: Surface, val alarm: Boolean) : Mode {
+        /** How long it lasts: longer with the alarm, so the red sky is felt. */
+        val ticks: Long
+            get() = if (alarm) Session.ALARM_TICKS else Session.BLAST_TICKS
+    }
+
     /** Her ship being towed home (out of energy or fuel), for [TOW_TICKS]. */
     data class Towed(val since: Long) : Mode
 
@@ -34,6 +51,10 @@ enum class Happened {
     TOWED,
     LIT,
     FIRED,
+    REFUELLED,
+    DEPOT_HIT,
+    DEPOT_OUT,
+    BLASTED,
 }
 
 /** A system as it is now: its fleets left, the planets whose friends she has rescued, an attack. */
@@ -81,6 +102,12 @@ class Session(val seed: Long) {
     var tick: Long = 0
         private set
 
+    private var arrivals = 0L
+
+    /** Her planet's fuel depot is out of order (she shot it) until she next wins a fight. */
+    var depotOut: Boolean = false
+        private set
+
     /** The beacon has been lit: the journey is done, and she flies on freely. */
     var lit: Boolean = false
         private set
@@ -122,7 +149,16 @@ class Session(val seed: Long) {
             is Mode.Jumping -> jumpTick(m, input, heard)
             is Mode.Fighting -> fightTick(m, input, heard)
             is Mode.Landing -> landTick(m, input, heard)
-            is Mode.Towed -> if (tick - m.since >= TOW_TICKS) home()
+            is Mode.Cheering -> if (tick - m.since >= CHEER_TICKS) mode = Mode.Map
+            is Mode.Refuelling -> refuel(m, heard)
+            is Mode.BlastOff -> if (tick - m.since >= m.ticks) mode = Mode.Map
+            is Mode.Towed ->
+                // Towed home: at her planet, the tank full, on the map.
+                if (tick - m.since >= TOW_TICKS) {
+                    at = here.home
+                    fuel = FULL
+                    mode = Mode.Map
+                }
             is Mode.Lit -> if (tick - m.since >= LIT_TICKS) mode = Mode.Map
         }
     }
@@ -153,12 +189,15 @@ class Session(val seed: Long) {
     private fun arrive(heard: (Happened) -> Unit) {
         val fleet = state.fleets.firstOrNull { it.at == at }
         val place = here.places[at]
-        val seed = seed + system * SYSTEM_MIX + tick
+        // Each arrival its own layout; counted, not timed, so the same taps play the same way.
+        arrivals++
+        val seed = seed + system * SYSTEM_MIX + arrivals * ARRIVAL_MIX
         mode =
             when {
                 fleet != null -> Mode.Fighting(fleet.id, Battle(fleet.size, seed))
                 place == Place.HOME && state.attackers > 0 ->
                     Mode.Landing(at, Surface.make(Mission.DEFEND, state.attackers, 0, seed))
+                place == Place.HOME && depotOut -> Mode.Map.also { heard(Happened.DEPOT_OUT) }
                 place == Place.HOME -> Mode.Landing(at, Surface.make(Mission.DOCK, 0, 0, seed))
                 place == Place.RESCUE && at !in state.rescued ->
                     Mode.Landing(
@@ -197,8 +236,9 @@ class Session(val seed: Long) {
             b.won -> {
                 score += b.score
                 states[system] = state.copy(fleets = state.fleets.filter { it.id != m.fleetId })
+                depotOut = false
                 heard(Happened.WON)
-                mode = Mode.Map
+                mode = Mode.Cheering(tick, b)
             }
             b.lost || fuel <= 0f -> {
                 score += b.score
@@ -217,10 +257,18 @@ class Session(val seed: Long) {
         if (s.fired > before.fired) heard(Happened.FIRED)
         if (s.mission != Mission.DOCK) fuel = (fuel - FLIGHT_FUEL).coerceAtLeast(0f)
         when {
+            s.depotHit -> {
+                score += s.score
+                depotOut = true
+                heard(Happened.DEPOT_HIT)
+                mode = Mode.BlastOff(tick, s, alarm = true)
+            }
             s.done -> {
                 score += s.score
                 landed(m.cell, s.mission, heard)
-                mode = Mode.Map
+                mode =
+                    if (s.mission == Mission.DOCK) Mode.Refuelling(tick, fuel, s)
+                    else Mode.BlastOff(tick, s, alarm = false).also { heard(Happened.BLASTED) }
             }
             s.lost || fuel <= 0f -> {
                 score += s.score
@@ -240,10 +288,7 @@ class Session(val seed: Long) {
                 states[system] = state.copy(rescued = state.rescued + cell)
                 heard(Happened.WON)
             }
-            Mission.DOCK -> {
-                fuel = FULL
-                heard(Happened.DOCKED)
-            }
+            Mission.DOCK -> heard(Happened.DOCKED)
         }
     }
 
@@ -252,11 +297,14 @@ class Session(val seed: Long) {
         mode = Mode.Towed(tick)
     }
 
-    /** Towed home: at her planet, fuel and energy full, on the map. */
-    private fun home() {
-        at = here.home
-        fuel = FULL
-        mode = Mode.Map
+    /** Fuel flows in, evenly, until full; then she blasts off. */
+    private fun refuel(m: Mode.Refuelling, heard: (Happened) -> Unit) {
+        val k = ((tick - m.since).toFloat() / REFUEL_TICKS).coerceAtMost(1f)
+        fuel = m.from + (FULL - m.from) * k
+        if (k < 1f) return
+        heard(Happened.REFUELLED)
+        heard(Happened.BLASTED)
+        mode = Mode.BlastOff(tick, m.surface, alarm = false)
     }
 
     companion object {
@@ -266,6 +314,11 @@ class Session(val seed: Long) {
         const val FLIGHT_FUEL: Float = FULL / (4 * 60 * Battle.RATE)
         const val ROAM_TICKS: Long = 40L * Battle.RATE
         const val TOW_TICKS: Long = 3L * Battle.RATE
+        private const val ARRIVAL_MIX = 7919L
+        const val CHEER_TICKS: Long = 2L * Battle.RATE
+        const val REFUEL_TICKS: Long = 7L * Battle.RATE / 2
+        const val BLAST_TICKS: Long = 2L * Battle.RATE
+        const val ALARM_TICKS: Long = 3L * Battle.RATE
         const val LIT_TICKS: Long = 6L * Battle.RATE
         private const val SYSTEM_MIX = 1_000_003L
         private const val RESCUE_RAIDERS = 2

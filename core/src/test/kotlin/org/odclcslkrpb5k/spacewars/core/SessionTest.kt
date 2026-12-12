@@ -123,6 +123,125 @@ class SessionTest :
             }
         }
 
+        "a fight won cheers a moment before the map" {
+            checkAll(10, Arb.long()) { seed ->
+                val s = Session(seed)
+                val fleet = s.reachable().firstOrNull { c -> s.state.fleets.any { it.at == c } }
+                if (fleet != null) {
+                    s.tap(fleet)
+                    var n = 0
+                    while (s.mode !is Mode.Cheering && n++ < 4 * 60 * Battle.RATE) {
+                        val m = s.mode
+                        s.step(if (m is Mode.Fighting) spacePilot(m.battle) else FlightInput())
+                    }
+                    s.mode.shouldBeInstanceOf<Mode.Cheering>()
+                    // A cheer of between one and three seconds, then the map.
+                    var cheer = 0
+                    while (s.mode is Mode.Cheering && cheer < 10 * Battle.RATE) {
+                        s.step(FlightInput())
+                        cheer++
+                    }
+                    check(cheer in Battle.RATE..3 * Battle.RATE) { "a cheer of $cheer ticks" }
+                    s.mode shouldBe Mode.Map
+                }
+            }
+        }
+
+        "docking fills the tank evenly over three and a half seconds, then she blasts off" {
+            checkAll(10, Arb.long()) { seed ->
+                val s = Session(seed)
+                if (s.here.home in s.reachable()) {
+                    s.tap(s.here.home)
+                    var n = 0
+                    while (s.mode !is Mode.Refuelling && n++ < 60 * Battle.RATE) {
+                        val m = s.mode
+                        s.step(if (m is Mode.Landing) groundPilot(m.surface) else FlightInput())
+                    }
+                    s.mode.shouldBeInstanceOf<Mode.Refuelling>()
+                    val start = s.fuel
+                    check(start < Session.FULL)
+                    var last = start
+                    var heard = 0
+                    var ticks = 0
+                    while (s.mode is Mode.Refuelling && ticks < 10 * Battle.RATE) {
+                        s.step(FlightInput()) { h -> if (h == Happened.REFUELLED) heard++ }
+                        ticks++
+                        check(s.fuel >= last) { "fuel ${s.fuel} after $last" }
+                        if (s.mode is Mode.Refuelling) check(s.fuel > last && s.fuel < Session.FULL)
+                        last = s.fuel
+                    }
+                    // Three to four seconds of fuel flowing in.
+                    check(ticks in 3 * Battle.RATE..4 * Battle.RATE) { "refuelled in $ticks ticks" }
+                    s.fuel shouldBe Session.FULL
+                    heard shouldBe 1
+                    val off = s.mode
+                    off.shouldBeInstanceOf<Mode.BlastOff>()
+                    off.alarm shouldBe false
+                    repeat(Session.BLAST_TICKS.toInt()) { s.step(FlightInput()) }
+                    s.mode shouldBe Mode.Map
+                }
+            }
+        }
+
+        "shooting the fuel depot: an alarm, she blasts off with no fuel, and it stays out until she wins a fight" {
+            checkAll(10, Arb.long()) { seed ->
+                val s = Session(seed)
+                if (s.here.home in s.reachable()) {
+                    s.tap(s.here.home)
+                    var hit = 0
+                    var n = 0
+                    while (s.mode !is Mode.BlastOff && n++ < 60 * Battle.RATE) {
+                        val m = s.mode
+                        val input =
+                            if (m is Mode.Landing) {
+                                val dock = m.surface.things.first { it.kind == GroundKind.DOCK }
+                                val dx = dock.at(m.surface.tick).x - m.surface.x
+                                FlightInput(steerX = (dx * 8f).coerceIn(-1f, 1f), fireLeft = true)
+                            } else FlightInput()
+                        s.step(input) { h -> if (h == Happened.DEPOT_HIT) hit++ }
+                    }
+                    val off = s.mode
+                    off.shouldBeInstanceOf<Mode.BlastOff>()
+                    off.alarm shouldBe true
+                    hit shouldBe 1
+                    s.depotOut shouldBe true
+                    val fuel = s.fuel
+                    // A longer blast-off than a calm one: two and a half to four seconds.
+                    var blast = 0
+                    while (s.mode is Mode.BlastOff && blast < 10 * Battle.RATE) {
+                        s.step(FlightInput())
+                        blast++
+                    }
+                    check(blast in 5 * Battle.RATE / 2..4 * Battle.RATE) { "blast-off of $blast" }
+                    s.mode shouldBe Mode.Map
+                    check(s.fuel <= fuel)
+                    // Away and back: the depot does not open.
+                    val away =
+                        s.reachable().firstOrNull { c ->
+                            c !in s.here.places && s.state.fleets.none { it.at == c }
+                        }
+                    if (away != null) {
+                        s.tap(away)
+                        s.flyUntilMap()
+                        s.tap(s.here.home)
+                        var out = 0
+                        repeat(Warp.TICKS.toInt() + 1) {
+                            s.step(FlightInput()) { h -> if (h == Happened.DEPOT_OUT) out++ }
+                        }
+                        out shouldBe 1
+                        s.mode shouldBe Mode.Map
+                    }
+                    // A fight won opens it again.
+                    val fleet = s.reachable().firstOrNull { c -> s.state.fleets.any { it.at == c } }
+                    if (fleet != null) {
+                        s.tap(fleet)
+                        s.flyUntilMap()
+                        s.depotOut shouldBe false
+                    }
+                }
+            }
+        }
+
         "running dry tows her home with a full tank: no game over" {
             val s = Session(4)
             // Jump back and forth until the tank is dry.

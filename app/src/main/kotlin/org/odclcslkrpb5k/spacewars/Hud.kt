@@ -1,18 +1,20 @@
 package org.odclcslkrpb5k.spacewars
 
 import android.graphics.Canvas
+import androidx.core.graphics.withRotation
 import kotlin.math.abs
 import kotlin.math.sin
 import org.odclcslkrpb5k.spacewars.core.Battle
 import org.odclcslkrpb5k.spacewars.core.Galaxy
+import org.odclcslkrpb5k.spacewars.core.Sensitivity
 import org.odclcslkrpb5k.spacewars.core.Session
 import org.odclcslkrpb5k.spacewars.core.Sprites
 
 /**
  * Over every screen: her score top left; the best top right, gold with a trophy that bounces once
  * she has passed it this game; the systems as dots top middle (filled for those crossed); her fuel
- * as a bar at the bottom; in flight, her energy as small ships. Then the moments: towed home, and
- * the beacon lit.
+ * as a bar at the bottom; in flight, her energy as small ships; on the map, the tilt sensitivity
+ * button. Then the moments: refuelling (a big gauge), towed home, and the beacon lit.
  */
 class Hud(private val art: Art) {
     fun draw(canvas: Canvas, s: Session, best: Best, energy: Int?) {
@@ -62,6 +64,90 @@ class Hud(private val art: Art) {
         canvas.drawRect(x0, y0, x0 + len * k.coerceIn(0f, 1f), y0 + u * FUEL_H, art.fill)
     }
 
+    /**
+     * Refuelling: a big gauge in the middle of the screen, filling to the top as the fuel flows in,
+     * in segments, its newest segment glowing.
+     */
+    fun refuel(canvas: Canvas, s: Session) {
+        val w = canvas.width.toFloat()
+        val u = canvas.height * UNIT
+        val len = w * GAUGE_LEN
+        val x0 = (w - len) / 2
+        val y0 = u * GAUGE_Y
+        art.fill.color = GAUGE_BACK
+        canvas.drawRect(
+            x0 - u * GAUGE_EDGE,
+            y0 - u * GAUGE_EDGE,
+            x0 + len + u * GAUGE_EDGE,
+            y0 + u * GAUGE_H + u * GAUGE_EDGE,
+            art.fill,
+        )
+        val k = (s.fuel / Session.FULL).coerceIn(0f, 1f)
+        val step = len / SEGMENTS
+        val full = (k * SEGMENTS).toInt()
+        for (i in 0 until SEGMENTS) {
+            art.fill.color =
+                when {
+                    i < full -> FUEL_OK
+                    i == full && (s.tick / GLOW_TICKS) % 2 == 0L -> FUEL_GLOW
+                    else -> DIM
+                }
+            canvas.drawRect(
+                x0 + i * step + SEGMENT_GAP,
+                y0,
+                x0 + (i + 1) * step - SEGMENT_GAP,
+                y0 + u * GAUGE_H,
+                art.fill,
+            )
+        }
+    }
+
+    /** Where the tilt sensitivity button is: bottom right of the map. */
+    private fun button(w: Float, h: Float, u: Float) =
+        android.graphics.RectF(
+            w - u * (MARGIN + BUTTON_W),
+            h - u * (MARGIN + BUTTON_H),
+            w - u * MARGIN,
+            h - u * MARGIN,
+        )
+
+    /**
+     * The tilt sensitivity button, on the map: a tilted tablet and three bars, as many lit as the
+     * setting is quick (one gentle, two normal, three quick).
+     */
+    fun sensitivity(canvas: Canvas, setting: Sensitivity) {
+        val u = canvas.height * UNIT
+        val r = button(canvas.width.toFloat(), canvas.height.toFloat(), u)
+        art.fill.color = BUTTON
+        canvas.drawRoundRect(r, u * CORNER, u * CORNER, art.fill)
+        canvas.withRotation(-TABLET_TILT, r.left + u * TABLET_X, r.centerY()) {
+            art.fill.color = WHITE
+            drawRoundRect(
+                r.left + u * (TABLET_X - TABLET_W / 2),
+                r.centerY() - u * TABLET_H / 2,
+                r.left + u * (TABLET_X + TABLET_W / 2),
+                r.centerY() + u * TABLET_H / 2,
+                u * BAR_W / 2,
+                u * BAR_W / 2,
+                art.fill,
+            )
+        }
+        for (i in Sensitivity.entries.indices) {
+            art.fill.color = if (i <= setting.ordinal) GOLD else DIM
+            val x = r.left + u * (BARS_X + i * BAR_GAP)
+            val top = r.bottom - u * (BAR_BASE + (i + 1) * BAR_STEP)
+            canvas.drawRect(x, top, x + u * BAR_W, r.bottom - u * BAR_BASE, art.fill)
+        }
+    }
+
+    /** Whether ([x], [y]) on a [w] by [h] screen is on the sensitivity button (generously). */
+    fun onSensitivity(x: Float, y: Float, w: Float, h: Float): Boolean {
+        val u = h * UNIT
+        val r = button(w, h, u)
+        r.inset(-u * SLACK, -u * SLACK)
+        return r.contains(x, y)
+    }
+
     /** Towed home: a little tug pulling her ship across the stars. */
     fun towed(canvas: Canvas, s: Session, since: Long) {
         canvas.drawColor(SPACE)
@@ -98,6 +184,29 @@ class Hud(private val art: Art) {
 
     private companion object {
         const val UNIT = 0.08f
+        const val GAUGE_LEN = 0.5f
+        const val GAUGE_Y = 2.2f
+        const val GAUGE_H = 1.1f
+        const val GAUGE_EDGE = 0.15f
+        const val SEGMENTS = 10
+        const val SEGMENT_GAP = 3f
+        const val GLOW_TICKS = 8L
+        const val BUTTON_W = 2.6f
+        const val BUTTON_H = 1.4f
+        const val CORNER = 0.25f
+        const val TABLET_TILT = 18f
+        const val TABLET_X = 0.75f
+        const val TABLET_W = 0.9f
+        const val TABLET_H = 0.6f
+        const val BARS_X = 1.45f
+        const val BAR_GAP = 0.36f
+        const val BAR_W = 0.22f
+        const val BAR_BASE = 0.3f
+        const val BAR_STEP = 0.25f
+        const val SLACK = 0.4f
+        const val BUTTON = 0x33FFFFFF
+        const val GAUGE_BACK = 0xCC0B1033.toInt()
+        const val FUEL_GLOW = 0xFFB9F6CA.toInt()
         const val TEXT = 0.75f
         const val MARGIN = 0.4f
         const val BASE = 0.85f

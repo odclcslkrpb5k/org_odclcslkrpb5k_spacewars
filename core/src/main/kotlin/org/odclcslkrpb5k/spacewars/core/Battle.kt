@@ -16,14 +16,18 @@ data class FlightInput(
 
 private const val DRONE_POINTS = 100
 private const val DRONE_SPEED = 0.22f
-private const val DRONE_FIRES = 3.2f
+private const val DRONE_FIRES = 1.2f
+private const val DART_HITS = 2
 private const val DART_POINTS = 150
 private const val DART_SPEED = 0.32f
-private const val DART_FIRES = 2.6f
-private const val LEADER_HITS = 3
-private const val LEADER_POINTS = 500
-private const val LEADER_SPEED = 0.18f
-private const val LEADER_FIRES = 1.8f
+private const val DART_FIRES = 1.0f
+private const val CARRIER_HITS = 10
+private const val CARRIER_POINTS = 800
+private const val CARRIER_SPEED = 0.18f
+private const val CARRIER_FIRES = 2.2f
+private const val MINION_POINTS = 50
+private const val MINION_SPEED = 0.34f
+private const val MINION_FIRES = 1.3f
 
 /** The robot craft of a fleet. Each is hit [hits] times to pop, for [points]. Append only. */
 enum class CraftKind(
@@ -38,10 +42,13 @@ enum class CraftKind(
     DRONE(1, DRONE_POINTS, DRONE_SPEED, DRONE_FIRES),
 
     /** Quicker, weaving wider. */
-    DART(1, DART_POINTS, DART_SPEED, DART_FIRES),
+    DART(DART_HITS, DART_POINTS, DART_SPEED, DART_FIRES),
 
-    /** The fleet's leader, last to come: big, hovering, three hits. */
-    LEADER(LEADER_HITS, LEADER_POINTS, LEADER_SPEED, LEADER_FIRES),
+    /** The fleet's carrier, last to come: big, hovering, six hits; it sends out minions. */
+    CARRIER(CARRIER_HITS, CARRIER_POINTS, CARRIER_SPEED, CARRIER_FIRES),
+
+    /** A small craft a carrier sends out: it flies and fires on its own. */
+    MINION(1, MINION_POINTS, MINION_SPEED, MINION_FIRES),
 }
 
 /**
@@ -56,25 +63,27 @@ data class Craft(
     val born: Long,
     val hits: Int = kind.hits,
     val poppedAt: Long? = null,
+    /** The depth it starts from: the far edge, or (a minion) its carrier's. */
+    val from: Float = 1f,
 ) {
     val flying: Boolean
         get() = poppedAt == null
 
     /**
      * Where it is at [tick]: x and y weaving about its lane, and z (1 far, 0 at her ship) coming
-     * in, turning back before it reaches her (no ramming), and coming in again. The leader hovers.
+     * in, turning back before it reaches her (no ramming), and coming in again. The carrier hovers.
      */
     fun at(tick: Long): Space {
         val age = (tick - born) * Battle.DT
         val wx = sin(age * WEAVE_X + lx * PHASE) * WEAVE
         val wy = sin(age * WEAVE_Y + ly * PHASE) * WEAVE * HALF
         val z =
-            if (kind == CraftKind.LEADER) {
-                LEADER_Z + sin(age * LEADER_BOB) * LEADER_SWING
+            if (kind == CraftKind.CARRIER) {
+                CARRIER_Z + sin(age * CARRIER_BOB) * CARRIER_SWING
             } else {
                 // From the far edge in to NEAREST and back out, over and over: a triangle wave.
                 val span = 1f - NEAREST
-                val travel = (age * kind.speed) % (2 * span)
+                val travel = (age * kind.speed + (1f - from)) % (2 * span)
                 if (travel < span) 1f - travel else NEAREST + (travel - span)
             }
         val weave = if (kind == CraftKind.DART) 2f else 1f
@@ -91,9 +100,9 @@ data class Craft(
         const val PHASE = 5f
         const val WEAVE = 0.25f
         const val HALF = 0.5f
-        const val LEADER_Z = 0.6f
-        const val LEADER_SWING = 0.15f
-        const val LEADER_BOB = 0.7f
+        const val CARRIER_Z = 0.6f
+        const val CARRIER_SWING = 0.15f
+        const val CARRIER_BOB = 0.7f
         const val NEAREST = 0.18f
         const val EDGE = 0.9f
     }
@@ -119,11 +128,12 @@ data class Bolt(
 /**
  * A space battle with one fleet, as a value: each [step] is one tick, so the same fleet and the
  * same input always play out the same way. Craft come in a few at a time ([MOST_AT_ONCE]); the
- * leader comes last. Her ship moves about the view with tilt; each side's tap fires that side's
- * cannon straight ahead. A craft is hit where her bolt reaches its depth within [HIT] of it, at any
- * size. Craft fire at where her ship is; a bolt that reaches her ship within [SHIP] costs a point
- * of [energy], and she is safe for [GUARD_TICKS] after. The battle is [won] when every craft has
- * popped, and [lost] when her energy is gone (the ship is towed home: no game over).
+ * carrier (which sends out minions) comes last. Her ship moves about the view with tilt; each
+ * side's tap fires that side's cannon straight ahead. A craft is hit where her bolt reaches its
+ * depth within [HIT] of it, at any size. Craft fire at where her ship is; a bolt that reaches her
+ * ship within [SHIP] costs a point of [energy], and she is safe for [GUARD_TICKS] after. The battle
+ * is [won] when every craft has popped, and [lost] when her energy is gone (the ship is towed home:
+ * no game over).
  */
 data class Battle(
     val size: Int,
@@ -141,6 +151,10 @@ data class Battle(
     val fired: Int = 0,
     val enemyFired: Int = 0,
     val hitsTaken: Int = 0,
+    /** How far she is rolled into a turn, -1 (left) to 1 (right), following her steering. */
+    val bank: Float = 0f,
+    /** How far her nose is tipped up (1) or down (-1), following her steering. */
+    val pitch: Float = 0f,
 ) {
     init {
         require(size >= 1) { "size" }
@@ -157,7 +171,7 @@ data class Battle(
 
     fun step(input: FlightInput): Battle {
         if (won || lost) return copy(tick = tick + 1)
-        return steer(input).fire(input).send().enemiesFire().fly().copy(tick = tick + 1)
+        return steer(input).fire(input).send().release().enemiesFire().fly().copy(tick = tick + 1)
     }
 
     private fun steer(input: FlightInput): Battle =
@@ -165,6 +179,8 @@ data class Battle(
             x = (x + input.steerX.coerceIn(-1f, 1f) * SHIP_STEP).coerceIn(-SHIP_EDGE, SHIP_EDGE),
             // Steering up (positive) moves her up the view, where y grows downwards.
             y = (y - input.steerY.coerceIn(-1f, 1f) * SHIP_STEP).coerceIn(-SHIP_EDGE, SHIP_EDGE),
+            bank = bank + (input.steerX.coerceIn(-1f, 1f) - bank) * BANK_EASE,
+            pitch = pitch + (input.steerY.coerceIn(-1f, 1f) - pitch) * BANK_EASE,
         )
 
     private fun fire(input: FlightInput): Battle {
@@ -174,22 +190,36 @@ data class Battle(
         return copy(bolts = bolts + bolt, readyAt = tick + RELOAD_TICKS, fired = fired + 1)
     }
 
-    /** The next craft comes when there is room and its turn has come; the leader comes last. */
+    /** The next craft comes when there is room and its turn has come; the carrier comes last. */
     private fun send(): Battle {
-        val flying = crafts.count { it.flying }
+        val flying = crafts.count { it.flying && it.kind != CraftKind.MINION }
         val due = tick >= sent * SPACING_TICKS
         if (sent == size || flying >= MOST_AT_ONCE || !due) return this
         val last = sent == size - 1
         if (last && flying > 0) return this
         val kind =
             when {
-                last -> CraftKind.LEADER
+                last -> CraftKind.CARRIER
                 hash(sent, 0) % DART_EVERY == 0 -> CraftKind.DART
                 else -> CraftKind.DRONE
             }
         val lx = lane(hash(sent, 1))
         val ly = lane(hash(sent, 2)) * LANE_Y
         return copy(crafts = crafts + Craft(kind, lx, ly, tick), sent = sent + 1)
+    }
+
+    /**
+     * A flying carrier sends out a minion every [RELEASE_TICKS], from where it is, while fewer than
+     * [MOST_MINIONS] of its minions fly.
+     */
+    private fun release(): Battle {
+        val carrier =
+            crafts.firstOrNull { it.kind == CraftKind.CARRIER && it.flying } ?: return this
+        val age = tick - carrier.born
+        val minions = crafts.count { it.kind == CraftKind.MINION && it.flying }
+        if (age == 0L || age % RELEASE_TICKS != 0L || minions >= MOST_MINIONS) return this
+        val p = carrier.at(tick)
+        return copy(crafts = crafts + Craft(CraftKind.MINION, p.x, p.y, tick, from = p.z))
     }
 
     private fun hash(n: Int, salt: Int): Int =
@@ -275,23 +305,28 @@ data class Battle(
         const val DT: Float = 1f / RATE
 
         /** Hits her ship takes before it is towed home. */
-        const val ENERGY: Int = 3
+        const val ENERGY: Int = 5
         const val GUARD_TICKS: Long = RATE.toLong()
         const val MOST_AT_ONCE: Int = 3
+
+        /** A carrier's minions flying at once, and how often it sends one out. */
+        const val MOST_MINIONS: Int = 3
+        const val RELEASE_TICKS: Long = 3L * RATE
 
         /** How close, across the view, her bolt must pass a craft to hit it; theirs, her ship. */
         const val HIT: Float = 0.16f
         const val SHIP: Float = 0.12f
         const val RELOAD_TICKS: Long = RATE / 4L
         private const val SHIP_START_Y = 0.5f
+        const val BANK_EASE: Float = 0.12f
         private const val SHIP_STEP = 1.1f * DT
         private const val SHIP_EDGE = 0.9f
         private const val CANNON = 0.06f
         private const val MY_BOLT_STEP = 1.6f * DT
         private const val ENEMY_BOLT_STEP = 0.55f * DT
-        private const val SEES = 0.85f
+        private const val SEES = 1.0f
         private const val BEAT_SHIFT = 23
-        private const val SPACING_TICKS = 2L * RATE
+        private const val SPACING_TICKS = 7L * RATE / 2
         private const val DART_EVERY = 3
         private const val LANES = 7
         private const val LANE = 0.6f
