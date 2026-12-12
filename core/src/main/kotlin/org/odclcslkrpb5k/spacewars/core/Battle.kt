@@ -153,8 +153,6 @@ data class Battle(
     val hitsTaken: Int = 0,
     /** How far she is rolled into a turn, -1 (left) to 1 (right), following her steering. */
     val bank: Float = 0f,
-    /** How far her nose is tipped up (1) or down (-1), following her steering. */
-    val pitch: Float = 0f,
 ) {
     init {
         require(size >= 1) { "size" }
@@ -180,7 +178,6 @@ data class Battle(
             // Steering up (positive) moves her up the view, where y grows downwards.
             y = (y - input.steerY.coerceIn(-1f, 1f) * SHIP_STEP).coerceIn(-SHIP_EDGE, SHIP_EDGE),
             bank = bank + (input.steerX.coerceIn(-1f, 1f) - bank) * BANK_EASE,
-            pitch = pitch + (input.steerY.coerceIn(-1f, 1f) - pitch) * BANK_EASE,
         )
 
     private fun fire(input: FlightInput): Battle {

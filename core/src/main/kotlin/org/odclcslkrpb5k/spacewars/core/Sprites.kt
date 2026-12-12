@@ -58,24 +58,6 @@ object Sprites {
             ),
         )
 
-    /** Her ship rolled right: its right wing dipped away, the underside showing deep blue. */
-    val SHIP_BANKED: Sprite =
-        Sprite(
-            "ship_banked",
-            listOf(
-                ".......WW.......",
-                "......WBBW......",
-                "......WBBb......",
-                ".....WBCCbb.....",
-                "....WBBCCbbb....",
-                "...WBBBBbbbbK...",
-                "..WBBWBBbbKbbK..",
-                ".WBBW.WBbK..Kb..",
-                "WBBW..WOOK...K..",
-                ".OO...OOO.......",
-            ),
-        )
-
     /** A robot drone: a silver saucer with a yellow visor. */
     val DRONE: Sprite =
         Sprite(
@@ -341,7 +323,6 @@ object Sprites {
     val ALL: List<Sprite> =
         listOf(
             SHIP,
-            SHIP_BANKED,
             DRONE,
             DART,
             CARRIER,

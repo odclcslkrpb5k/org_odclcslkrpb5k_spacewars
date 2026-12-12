@@ -46,7 +46,7 @@ class SpacePainter(private val art: Art, private val ship: ShipPainter) {
         canvas.drawCircle(sx(b.x, SIGHT_Z), sy(b.y, SIGHT_Z), w * SIGHT_R, sight)
         val blink = b.tick < b.guardUntil && (b.tick / BLINK) % 2 == 0L
         if (!blink) {
-            val pose = Pose(b.tick, bank = b.bank, pitch = b.pitch)
+            val pose = Pose(b.tick, dx = b.x, dy = b.y, bank = b.bank)
             ship.draw(canvas, sx(b.x, 0f), sy(b.y, 0f), w * SHIP, pose)
         }
     }
@@ -78,7 +78,7 @@ class SpacePainter(private val art: Art, private val ship: ShipPainter) {
             x,
             y,
             w * SHIP,
-            Pose(b.tick + age, pitch = 1f, thrust = 1.5f, turn = turn),
+            Pose(b.tick + age, b.x, b.y - k * CLIMB, thrust = 1.5f, turn = turn),
         )
     }
 

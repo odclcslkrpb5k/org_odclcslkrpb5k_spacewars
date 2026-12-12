@@ -41,13 +41,12 @@ capture map-arrived
 # and soon towed home). Not during the jump: a tilt before its first tick is taken as level.
 tap $(sector_x 4) $(sector_y 0)
 watch_for 30 in_row 905 930 990 $BLUE || { echo "scenario: her ship is not at the front of a battle"; failed=1; }
-tilt -4 0 9.8
-right() { in_box 1500 820 1910 980 $BLUE; }
-watch_for 30 right || { echo "scenario: tilting right did not steer her ship to the right"; failed=1; }
-# Rolled right, her ship shows the banked picture: its deep blue underside.
-watch_for 15 in_box 1500 820 1919 980 21 101 192 || { echo "scenario: her ship did not roll into the turn"; failed=1; }
-capture map-steered
+# Up and right at once (sitting still she is soon towed home): her belly in the top right corner
+# shows both the steering and that high up she is seen from below.
+tilt -4 -4 9.8
+watch_for 30 belly_in_box 1300 0 1919 400 || { echo "scenario: high up, her belly does not show"; failed=1; }
+capture map-high
 tilt "${level[@]}"
 no_errors
 [ "$failed" -eq 0 ] || exit 1
-echo "scenario map: ship, planet, gate and sensitivity button on the map; jumped; in a battle tilt steers and rolls right"
+echo "scenario map: ship, planet, gate and sensitivity button on the map; jumped; in a battle tilt steers her up and right, where her belly shows"

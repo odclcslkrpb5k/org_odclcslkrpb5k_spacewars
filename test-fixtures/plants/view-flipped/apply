@@ -1,0 +1,1 @@
+sed -i 's/pitch = atan2(dy + ABOVE, FOCAL)/pitch = -atan2(dy + ABOVE, FOCAL)/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/ShipModel.kt

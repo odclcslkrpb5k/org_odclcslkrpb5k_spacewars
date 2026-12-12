@@ -69,7 +69,7 @@ class GroundPainter(private val art: Art, private val ship: ShipPainter) {
                 time,
                 shipY = SHIP_Y - (SHIP_Y - HORIZON) * climb,
                 shipScale = 1f - GONE * climb,
-                pose = Pose(now, pitch = 1f, thrust = 1f + ROAR * k),
+                pose = Pose(now, thrust = 1f + ROAR * k),
                 alarm = if (m.alarm) (age / Session.BLAST_TICKS).coerceAtMost(1f) else 0f,
                 alarmTick = now - m.since,
             )
@@ -102,7 +102,9 @@ class GroundPainter(private val art: Art, private val ship: ShipPainter) {
         if (view.alarm > 0f) alarm(canvas, view, screenY(1f, horizon, h))
         if (view.shipScale > 0f) {
             val size = w * SHIP * view.shipScale
-            ship.draw(canvas, w / 2 + s.x * w / 2, h * view.shipY, size, view.pose)
+            // Seen from the horizon, where the ground runs to: from above, until she climbs to it.
+            val pose = view.pose.copy(dx = s.x, dy = (view.shipY - HORIZON) * 2)
+            ship.draw(canvas, w / 2 + s.x * w / 2, h * view.shipY, size, pose)
         }
     }
 

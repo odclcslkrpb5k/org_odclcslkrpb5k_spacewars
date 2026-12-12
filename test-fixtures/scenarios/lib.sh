@@ -190,6 +190,8 @@ watch_for() {
     "$@" && return 0
     sleep 0.1
   done
+  # The last look kept, to see why (raw RGBA after the header; tools/emulator users convert it).
+  cp "$raw" "$OUT_DIR/missed-$1.raw"
   return 1
 }
 
@@ -198,5 +200,22 @@ in_box() {
   fresh
   local y
   for ((y = $2; y <= $4; y += 4)); do near "$y" "$1" "$3" 30 "$5" "$6" "$7" && return 0; done
+  return 1
+}
+
+# True when any pixel in the box (x1,y1)-(x2,y2) (rows every 4 px) is her ship's belly blue at any
+# shade: strongly blue, red under a quarter of the blue, green under 0.6 of it (her top's lighter
+# blue has more red, so it never counts).
+belly_in_box() {
+  fresh
+  local y
+  for ((y = $2; y <= $4; y += 4)); do
+    (
+      set +o pipefail
+      tail -c +$((header + (y * width + $1) * 4 + 1)) "$raw" | head -c $((($3 - $1 + 1) * 4)) |
+        od -An -v -tu1 -w4 |
+        awk '$3 > 110 && $1 * 4 < $3 && $2 * 10 < $3 * 6 { found = 1; exit } END { exit !found }'
+    ) && return 0
+  done
   return 1
 }
