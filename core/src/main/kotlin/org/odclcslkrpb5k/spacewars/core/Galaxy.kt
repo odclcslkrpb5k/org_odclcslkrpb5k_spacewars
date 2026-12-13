@@ -67,10 +67,14 @@ object Galaxy {
     const val SMALLEST_FLEET: Int = 6
     const val LARGEST_FLEET: Int = SMALLEST_FLEET + (SYSTEMS - 1) * 2
 
-    private const val SWARM_STEP = 8
+    private const val SWARM_STEP = 4
 
-    /** Bugs she must pop to clear the first system's swarm; each system's needs eight more. */
-    const val SMALLEST_SWARM: Int = 25
+    /**
+     * Bugs she must pop to clear the first system's swarm; each system's needs four more. (25 and
+     * 8: the first felt right to an adult, the second already too long; a fifth less for children,
+     * and a gentler climb.)
+     */
+    const val SMALLEST_SWARM: Int = 20
     const val LARGEST_SWARM: Int = SMALLEST_SWARM + (SYSTEMS - 1) * SWARM_STEP
 
     private const val ATTEMPTS = 1_000

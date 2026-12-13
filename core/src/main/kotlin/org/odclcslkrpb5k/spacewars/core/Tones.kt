@@ -182,6 +182,23 @@ object Tones {
             ),
         )
 
+    /** Out of fuel: the engines cough, sputter and wind down to nothing. */
+    val STALL: Tone =
+        Tone(
+            "stall",
+            notes(
+                listOf(
+                    Note(170.0, 0.14, wave = Wave.ROAR),
+                    Note(0.0, 0.07),
+                    Note(150.0, 0.12, wave = Wave.ROAR),
+                    Note(0.0, 0.12),
+                    Note(130.0, 0.09, wave = Wave.ROAR),
+                    Note(0.0, 0.2),
+                    Note(120.0, 0.9, to = 35.0, wave = Wave.BUZZ),
+                )
+            ),
+        )
+
     /** The tow truck: a two-honk horn, then its beeper. */
     val TRUCK: Tone =
         Tone(

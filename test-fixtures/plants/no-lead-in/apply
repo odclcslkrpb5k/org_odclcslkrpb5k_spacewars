@@ -1,0 +1,1 @@
+sed -i 's/const val DOWN_TICKS: Long = 3L \* Battle.RATE/const val DOWN_TICKS: Long = 1L/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Session.kt

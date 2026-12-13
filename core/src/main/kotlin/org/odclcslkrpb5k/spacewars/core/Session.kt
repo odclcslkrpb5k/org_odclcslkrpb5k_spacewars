@@ -32,13 +32,24 @@ sealed interface Mode {
     }
 
     /**
-     * Out of energy or fuel: her ship wrecked for [WRECK_TICKS] (adrift, sparking, smoking), then a
-     * tow truck comes and hauls her home, [TOW_TICKS] in all.
+     * Out of energy or fuel ([cause]): first that moment, for [DOWN_TICKS] (out of fuel, her ship
+     * grinding to a halt, engines sputtering out; out of energy, bursting with fire and sparks),
+     * then adrift for [WRECK_TICKS] (sparking, smoking), then a tow truck comes and hauls her home,
+     * [TOW_TICKS] in all.
      */
-    data class Towed(val since: Long) : Mode
+    data class Towed(val since: Long, val cause: Down = Down.ENERGY) : Mode
 
     /** The beacon lit: the journey done; a celebration, then the map to fly on freely. */
     data class Lit(val since: Long) : Mode
+}
+
+/** Why her ship is towed home. */
+enum class Down {
+    /** Her last point of energy gone: hit once too often. */
+    ENERGY,
+
+    /** Her tank empty. */
+    FUEL,
 }
 
 /** What the screen should play a sound or show a moment for. */
@@ -77,8 +88,11 @@ enum class Happened {
     /** A raider or a craft fired at her. */
     ENEMY_FIRED,
 
-    /** Out of energy or fuel: her ship is wrecked (the tow truck comes after, with [TOWED]). */
+    /** Out of energy: her ship is wrecked (the tow truck comes after, with [TOWED]). */
     WRECKED,
+
+    /** Out of fuel: her engines sputter out (the tow truck comes after, with [TOWED]). */
+    STALLED,
 
     /** Through a gate into the next system. */
     GATE,
@@ -190,7 +204,7 @@ class Session(val seed: Long) {
             is Mode.BlastOff -> if (tick - m.since >= m.ticks) mode = Mode.Map
             is Mode.Towed ->
                 when (tick - m.since) {
-                    WRECK_TICKS -> heard(Happened.TOWED)
+                    DOWN_TICKS + WRECK_TICKS -> heard(Happened.TOWED)
                     // Towed home: at her planet, the tank full, on the map.
                     in TOW_TICKS..Long.MAX_VALUE -> {
                         at = here.home
@@ -223,7 +237,7 @@ class Session(val seed: Long) {
         heard(Happened.JUMPED)
         fuel = (fuel - w.fuel).coerceAtLeast(0f)
         at = w.to
-        if (fuel <= 0f) return tow(heard)
+        if (fuel <= 0f) return tow(heard, Down.FUEL)
         arrive(heard)
     }
 
@@ -289,7 +303,7 @@ class Session(val seed: Long) {
             }
             b.lost || fuel <= 0f -> {
                 score += b.score
-                tow(heard)
+                tow(heard, if (b.lost) Down.ENERGY else Down.FUEL)
             }
             else -> mode = Mode.Fighting(m.fleetId, b)
         }
@@ -320,7 +334,7 @@ class Session(val seed: Long) {
             }
             s.lost || fuel <= 0f -> {
                 score += s.score
-                tow(heard)
+                tow(heard, if (s.lost) Down.ENERGY else Down.FUEL)
             }
             else -> mode = Mode.Landing(m.cell, s)
         }
@@ -340,10 +354,10 @@ class Session(val seed: Long) {
         }
     }
 
-    /** Out of energy or fuel: wrecked, then towed home. */
-    private val tow: ((Happened) -> Unit) -> Unit = { heard ->
-        heard(Happened.WRECKED)
-        mode = Mode.Towed(tick)
+    /** Out of energy or fuel ([Down]): wrecked or stalled, then towed home. */
+    private val tow: ((Happened) -> Unit, Down) -> Unit = { heard, cause ->
+        heard(if (cause == Down.FUEL) Happened.STALLED else Happened.WRECKED)
+        mode = Mode.Towed(tick, cause)
     }
 
     /**
@@ -374,7 +388,8 @@ class Session(val seed: Long) {
         /** Fuel a tick of flight takes: a full tank lasts several minutes of flying. */
         const val FLIGHT_FUEL: Float = FULL / (4 * 60 * Battle.RATE)
         const val ROAM_TICKS: Long = 40L * Battle.RATE
-        const val TOW_TICKS: Long = 8L * Battle.RATE
+        const val TOW_TICKS: Long = 11L * Battle.RATE
+        const val DOWN_TICKS: Long = 3L * Battle.RATE
         const val WRECK_TICKS: Long = 5L * Battle.RATE / 2
         private const val GLUG_TICKS = Battle.RATE / 2L
         private const val ARRIVAL_MIX = 7919L

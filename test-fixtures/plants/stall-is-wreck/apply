@@ -1,0 +1,1 @@
+sed -i 's/heard(if (cause == Down.FUEL) Happened.STALLED else Happened.WRECKED)/heard(Happened.WRECKED)/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Session.kt

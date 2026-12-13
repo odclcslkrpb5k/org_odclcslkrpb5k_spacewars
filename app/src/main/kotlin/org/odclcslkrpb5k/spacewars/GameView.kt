@@ -151,7 +151,7 @@ class GameView(context: Context) :
                         hud.refuel(canvas, s)
                     }
                 is Mode.BlastOff -> null.also { ground.blastOff(canvas, m, s.tick) }
-                is Mode.Towed -> null.also { tow.draw(canvas, s.tick, m.since) }
+                is Mode.Towed -> null.also { tow.draw(canvas, s.tick, m) }
                 is Mode.Lit -> null.also { hud.lit(canvas, s) }
             }
         hud.draw(canvas, s, Best(best, beaten = s.score > bestBefore), energy)
@@ -182,6 +182,7 @@ class GameView(context: Context) :
                 Happened.WILD -> Tones.WILD
                 Happened.ENEMY_FIRED -> Tones.ENEMY_FIRE
                 Happened.WRECKED -> Tones.WRECK
+                Happened.STALLED -> Tones.STALL
                 Happened.GATE -> Tones.GATE
                 Happened.ROAMED -> Tones.ROAM
                 Happened.INFESTED -> Tones.INFEST

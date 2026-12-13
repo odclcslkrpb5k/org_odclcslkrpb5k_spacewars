@@ -243,7 +243,7 @@ class SessionTest :
             }
         }
 
-        "a wreck shows a while before the tow truck comes; then home, in about eight seconds" {
+        "a wreck shows a while before the tow truck comes; then home, in about eleven seconds" {
             val s = Session(4)
             var guard = 0
             while (s.mode !is Mode.Towed && guard++ < 1000) {
@@ -262,8 +262,9 @@ class SessionTest :
                 s.step(FlightInput()) { h -> if (h == Happened.TOWED) towedAt = ticks }
                 ticks++
             }
-            check(towedAt in 2 * Battle.RATE..3 * Battle.RATE) { "the tow truck came at $towedAt" }
-            check(ticks in 6 * Battle.RATE..10 * Battle.RATE) { "home after $ticks ticks" }
+            // The moment it happened, then adrift: five seconds or more before the truck.
+            check(towedAt in 5 * Battle.RATE..7 * Battle.RATE) { "the tow truck came at $towedAt" }
+            check(ticks in 10 * Battle.RATE..13 * Battle.RATE) { "home after $ticks ticks" }
         }
 
         "away a few minutes, she comes back to a new bug swarm or two; never too many" {
@@ -286,6 +287,37 @@ class SessionTest :
                     check(f.at !in s.here.clouds && f.at !in s.here.places && f.at != s.at)
                 }
             }
+        }
+
+        "out of fuel she stalls; out of energy she is wrecked: each told apart" {
+            // Running dry between sectors: a stall.
+            val s = Session(4)
+            val heard = mutableListOf<Happened>()
+            var guard = 0
+            while (s.mode !is Mode.Towed && guard++ < 1000) {
+                s.flyUntilMap(Warp.TICKS.toInt() + 2)
+                val empty =
+                    s.reachable().firstOrNull { c ->
+                        s.state.fleets.none { it.at == c } && c !in s.here.places
+                    }
+                s.tap(empty ?: break)
+                repeat(Warp.TICKS.toInt() + 1) {
+                    s.step(FlightInput(steerX = 1f)) { h -> heard += h }
+                }
+            }
+            s.mode.shouldBeInstanceOf<Mode.Towed>().cause shouldBe Down.FUEL
+            check(Happened.STALLED in heard && Happened.WRECKED !in heard)
+            // Sitting still in a fight until her energy is gone: a wreck.
+            val f = Session(1)
+            val fleet = f.reachable().first { c -> f.state.fleets.any { it.at == c && !it.swarm } }
+            f.tap(fleet)
+            val fightHeard = mutableListOf<Happened>()
+            var n = 0
+            while (f.mode !is Mode.Towed && n++ < 5 * 60 * Battle.RATE) f.step(FlightInput()) {
+                fightHeard += it
+            }
+            f.mode.shouldBeInstanceOf<Mode.Towed>().cause shouldBe Down.ENERGY
+            check(Happened.WRECKED in fightHeard && Happened.STALLED !in fightHeard)
         }
 
         "running dry tows her home with a full tank: no game over" {
