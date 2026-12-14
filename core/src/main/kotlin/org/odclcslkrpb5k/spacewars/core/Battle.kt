@@ -239,6 +239,17 @@ data class Battle(
             return beaten && tick - last >= SETTLE_TICKS
         }
 
+    /**
+     * How much of the fight is left, 1 at the start to 0 when beaten: the fleet's own craft not yet
+     * popped (the carrier's minions apart), or the bugs still to pop to clear the swarm.
+     */
+    val left: Float
+        get() {
+            val done =
+                if (swarm) popped else crafts.count { !it.flying && it.kind != CraftKind.MINION }
+            return (1f - done.toFloat() / size).coerceIn(0f, 1f)
+        }
+
     /** What popping a craft of [kind] is worth here: its points, more in later systems. */
     fun award(kind: CraftKind): Int = kind.points * (AWARD_BASE + level) / AWARD_BASE
 

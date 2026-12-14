@@ -22,6 +22,14 @@ capture map-start
 colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE || { echo "scenario: no planet of hers at (2,3)"; failed=1; }
 colored $(($(sector_x 5) - 6)) $(($(sector_y 2) - 63)) $CYAN || { echo "scenario: no gate at (5,2)"; failed=1; }
 
+# A new player: after a moment, the ghost hand comes to tap the way on (the gate at (5,2)), its
+# fingertip on the sector and the hand below and to the right of it. A fuel can by the fuel bar.
+gx=$(sector_x 5)
+gy=$(sector_y 2)
+watch_for 20 bright_in_box "$gx" "$gy" $((gx + 120)) $((gy + 200)) 150 || { echo "scenario: no ghost hand for a new player"; failed=1; }
+capture map-hint
+colored 62 1142 255 213 79 || in_box 45 1120 85 1165 255 213 79 || { echo "scenario: no fuel can by the fuel bar"; failed=1; }
+
 # The tilt sensitivity button (bottom right): two bars of three lit; a tap lights the third.
 GOLD="255 213 79"
 colored 1850 1125 $GOLD && { echo "scenario: the sensitivity starts quick, not normal"; failed=1; }
@@ -43,10 +51,13 @@ tap $(sector_x 4) $(sector_y 0)
 watch_for 30 in_row 905 930 990 $BLUE || { echo "scenario: her ship is not at the front of a battle"; failed=1; }
 # Up and right at once (sitting still she is soon towed home): her belly in the top right corner
 # shows both the steering and that high up she is seen from below.
+# The fight's red bar above the fuel, full at the start.
+in_box 150 1080 560 1100 229 57 53 || { echo "scenario: no red fight bar"; failed=1; }
+cp "$raw" "$OUT_DIR/map-fight.raw"
 tilt -4 -4 9.8
 watch_for 30 belly_in_box 1300 0 1919 400 || { echo "scenario: high up, her belly does not show"; failed=1; }
 capture map-high
 tilt "${level[@]}"
 no_errors
 [ "$failed" -eq 0 ] || exit 1
-echo "scenario map: ship, planet, gate and sensitivity button on the map; jumped; in a battle tilt steers her up and right, where her belly shows"
+echo "scenario map: ship, planet, gate and sensitivity button on the map; jumped; a ghost hand for a new player; a red fight bar; tilt steers her up and right, where her belly shows"

@@ -1,0 +1,1 @@
+sed -i 's/^        learned.fill(0)$/        learned.fill(learned[0])/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Hints.kt

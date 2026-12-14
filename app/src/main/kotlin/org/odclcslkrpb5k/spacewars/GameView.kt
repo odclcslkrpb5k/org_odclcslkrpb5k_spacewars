@@ -34,6 +34,7 @@ class GameView(context: Context) :
     private val ground = GroundPainter(art, ship)
     private val hud = Hud(art)
     private val tow = TowPainter(art, cubes, ship)
+    private val hintPainter = HintPainter(art, map)
     private val speaker = Speaker()
     private var surface = false
     private var running = false
@@ -115,7 +116,7 @@ class GameView(context: Context) :
             owed -= TICK_NANOS
             tick(s)
         }
-        if (s.score > best) best = s.score
+        if (s.liveScore > best) best = s.liveScore
         val canvas = holder.lockHardwareCanvas()
         if (canvas != null) {
             paint(canvas, s)
@@ -154,7 +155,8 @@ class GameView(context: Context) :
                 is Mode.Towed -> null.also { tow.draw(canvas, s.tick, m) }
                 is Mode.Lit -> null.also { hud.lit(canvas, s) }
             }
-        hud.draw(canvas, s, Best(best, beaten = s.score > bestBefore), energy)
+        hud.draw(canvas, s, Best(best, beaten = s.liveScore > bestBefore), energy)
+        hintPainter.draw(canvas, s)
     }
 
     private fun sound(h: Happened) {
@@ -220,7 +222,7 @@ class GameView(context: Context) :
             MotionEvent.ACTION_UP -> {
                 fingers.clear()
                 performClick()
-                if (s.mode == Mode.Map) mapTap(s, event.getX(i), event.getY(i))
+                if (s.mode == Mode.Map) mapTap(s, event, i)
             }
             MotionEvent.ACTION_CANCEL -> fingers.clear()
             else -> Unit
@@ -230,13 +232,26 @@ class GameView(context: Context) :
 
     override fun performClick(): Boolean = super.performClick()
 
-    /** On the map: the sensitivity button changes the setting; a sector jumps there. */
-    private fun mapTap(s: Session, x: Float, y: Float) {
-        if (hud.onSensitivity(x, y, width.toFloat(), height.toFloat())) {
+    /**
+     * On the map: a tap on the sensitivity button changes the setting, and holding it
+     * [RESET_MILLIS] (a parent, for a new player) forgets the hints she has learned; a tap on a
+     * sector jumps there.
+     */
+    private fun mapTap(s: Session, event: MotionEvent, i: Int) {
+        val x = event.getX(i)
+        val y = event.getY(i)
+        if (!hud.onSensitivity(x, y, width.toFloat(), height.toFloat())) {
+            map.cellAt(x, y)?.let(s::tap)
+            return
+        }
+        if (event.eventTime - event.downTime >= RESET_MILLIS) {
+            s.hints.reset()
+            speaker.play(Tones.GATE)
+        } else {
             sensitivity = sensitivity.next()
-            onSensitivity(sensitivity)
             speaker.play(Tones.PICK)
-        } else map.cellAt(x, y)?.let(s::tap)
+        }
+        onSensitivity(sensitivity)
     }
 
     companion object {
@@ -245,6 +260,9 @@ class GameView(context: Context) :
 
         /** The share of each side of the top-left corner where a tap sets level again. */
         const val CORNER: Float = 0.12f
+
+        /** How long a parent holds the sensitivity button to reset the hints. */
+        const val RESET_MILLIS: Long = 3_000L
         private const val NANOS_PER_SECOND = 1e9
         private const val TICK_NANOS = (NANOS_PER_SECOND / 60).toLong()
         private const val MAX_OWED_NANOS = TICK_NANOS * 6

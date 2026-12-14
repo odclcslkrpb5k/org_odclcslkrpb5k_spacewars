@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import org.odclcslkrpb5k.spacewars.core.Battle
 import org.odclcslkrpb5k.spacewars.core.Galaxy
+import org.odclcslkrpb5k.spacewars.core.Mode
 import org.odclcslkrpb5k.spacewars.core.Sensitivity
 import org.odclcslkrpb5k.spacewars.core.Session
 import org.odclcslkrpb5k.spacewars.core.Sprites
@@ -23,7 +24,7 @@ class Hud(private val art: Art) {
         val u = h * UNIT
         art.text.textSize = u * TEXT
         art.text.color = WHITE
-        canvas.drawText("${s.score}", u * MARGIN, u * BASE, art.text)
+        canvas.drawText("${s.liveScore}", u * MARGIN, u * BASE, art.text)
         art.text.color = GOLD
         val number = "${best.score}"
         val right = w - u * MARGIN - art.text.measureText(number)
@@ -39,7 +40,8 @@ class Hud(private val art: Art) {
                 art.fill,
             )
         }
-        fuel(canvas, s.fuel / Session.FULL, w, h, u)
+        fuel(canvas, s, h, u)
+        fight(canvas, s, h, u)
         if (energy != null) {
             for (i in 0 until Battle.ENERGY) {
                 val sprite = art.bitmap(Sprites.SHIP, if (i < energy) Sprites.PALETTE else SPENT)
@@ -54,13 +56,43 @@ class Hud(private val art: Art) {
         }
     }
 
-    private fun fuel(canvas: Canvas, k: Float, w: Float, h: Float, u: Float) {
-        val x0 = u * MARGIN
-        val y0 = h - u * (FUEL_Y + FUEL_H / 2)
-        val len = w * FUEL_LEN
+    /** Her fuel: a can, then a bar; low, the bar flashes (time to fly home). */
+    private fun fuel(canvas: Canvas, s: Session, h: Float, u: Float) {
+        val k = s.fuel / Session.FULL
+        val y = h - u * FUEL_Y
+        art.draw(canvas, Sprites.FUEL, u * (MARGIN + ICON / 2), y, u * ICON)
+        val flashOff = k <= LOW && (s.tick / LOW_FLASH_TICKS) % 2 == 0L
+        val color = if (k > LOW) FUEL_OK else if (k > EMPTY) FUEL_LOW else FUEL_OUT
+        bar(canvas, y, u, k, if (flashOff) DIM else color)
+    }
+
+    /**
+     * In a fight, above her fuel: the fight's icon (as on the map) and a red bar, full at the
+     * start, shrinking with each enemy popped.
+     */
+    private fun fight(canvas: Canvas, s: Session, h: Float, u: Float) {
+        val m = s.mode
+        val fleet = s.opponent
+        if (m !is Mode.Fighting || fleet == null) return
+        val y = h - u * FIGHT_Y
+        val icon =
+            when {
+                fleet.swarm -> Sprites.BUG
+                fleet.roams -> Sprites.DART
+                else -> Sprites.DRONE
+            }
+        art.draw(canvas, icon, u * (MARGIN + ICON / 2), y, u * ICON)
+        bar(canvas, y, u, m.battle.left, FIGHT_RED)
+    }
+
+    /** A bar [k] full in [color], over a dim one, centred on [y], right of an icon. */
+    private fun bar(canvas: Canvas, y: Float, u: Float, k: Float, color: Int) {
+        val x0 = u * (MARGIN + ICON + ICON_GAP)
+        val y0 = y - u * FUEL_H / 2
+        val len = canvas.width * FUEL_LEN
         art.fill.color = DIM
         canvas.drawRect(x0, y0, x0 + len, y0 + u * FUEL_H, art.fill)
-        art.fill.color = if (k > LOW) FUEL_OK else if (k > EMPTY) FUEL_LOW else FUEL_OUT
+        art.fill.color = color
         canvas.drawRect(x0, y0, x0 + len * k.coerceIn(0f, 1f), y0 + u * FUEL_H, art.fill)
     }
 
@@ -170,6 +202,11 @@ class Hud(private val art: Art) {
 
     private companion object {
         const val UNIT = 0.08f
+        const val ICON = 0.5f
+        const val ICON_GAP = 0.15f
+        const val FIGHT_Y = 1.15f
+        const val LOW_FLASH_TICKS = 15L
+        const val FIGHT_RED = 0xFFE53935.toInt()
         const val GAUGE_LEN = 0.5f
         const val GAUGE_Y = 2.2f
         const val GAUGE_H = 1.1f

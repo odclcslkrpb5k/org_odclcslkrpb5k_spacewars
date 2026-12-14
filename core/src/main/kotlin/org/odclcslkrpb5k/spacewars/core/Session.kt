@@ -145,6 +145,24 @@ class Session(val seed: Long) {
     var score: Int = 0
         private set
 
+    /** The score as it stands this moment: with the points of the fight or mission under way. */
+    val liveScore: Int
+        get() =
+            score +
+                when (val m = mode) {
+                    is Mode.Fighting -> m.battle.score
+                    is Mode.Landing -> m.surface.score
+                    else -> 0
+                }
+
+    /** The fleet or swarm she is fighting, if she is. */
+    val opponent: Fleet?
+        get() =
+            (mode as? Mode.Fighting)?.let { m -> state.fleets.firstOrNull { it.id == m.fleetId } }
+
+    /** What she has learned, and which hint (if any) to show her now. */
+    val hints: Hints = Hints()
+
     /** Ticks until roaming fleets step, counted only on the map. */
     var countdown: Long = ROAM_TICKS
         private set
@@ -194,6 +212,7 @@ class Session(val seed: Long) {
     /** One tick; [heard] is told what happened, for sounds and moments. */
     fun step(input: FlightInput, heard: (Happened) -> Unit = {}) {
         tick++
+        val before = mode
         when (val m = mode) {
             Mode.Map -> mapTick(heard)
             is Mode.Jumping -> jumpTick(m, input, heard)
@@ -215,6 +234,7 @@ class Session(val seed: Long) {
                 }
             is Mode.Lit -> if (tick - m.since >= LIT_TICKS) mode = Mode.Map
         }
+        hints.step(before, mode, input)
     }
 
     private fun mapTick(heard: (Happened) -> Unit) {

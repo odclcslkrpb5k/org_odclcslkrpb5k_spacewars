@@ -30,16 +30,21 @@ class MainActivity : Activity() {
     private var loaded = false
     private var saved = Saved()
 
+    /**
+     * The game. A fixed galaxy only for a launch with the seed extra (adb: the emulator scenarios);
+     * the launcher never sets it, so every game she starts is new.
+     */
+    private val session by lazy {
+        Session(if (intent.hasExtra(SEED)) intent.getLongExtra(SEED, 0) else Random.nextLong())
+    }
+
     /** When the game last left the screen (elapsed real time), or 0. */
     private var pausedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(view)
-        // A fixed galaxy only for a launch with this extra (adb: the emulator scenarios); the
-        // launcher never sets it, so every game she starts is new.
-        val seed = if (intent.hasExtra(SEED)) intent.getLongExtra(SEED, 0) else Random.nextLong()
-        view.session = Session(seed)
+        view.session = session
         view.onSensitivity = { save() }
         disk.execute {
             val loadedSaved = store.load()
@@ -49,6 +54,9 @@ class MainActivity : Activity() {
                     view.best = maxOf(view.best, loadedSaved.best)
                     view.bestBefore = loadedSaved.best
                     view.sensitivity = loadedSaved.sensitivity
+                    loadedSaved.learned.forEachIndexed { h, n ->
+                        if (h < session.hints.learned.size) session.hints.learned[h] = n
+                    }
                     loaded = true
                     if (hasWindowFocus()) view.resume()
                 }
@@ -90,9 +98,10 @@ class MainActivity : Activity() {
         if (loaded) view.resume()
     }
 
-    /** A higher best score, or a changed sensitivity, is written to the disk. */
+    /** A higher best score, a changed sensitivity, or hints learned are written to the disk. */
     private fun save() {
-        val now = Saved(maxOf(view.best, saved.best), view.sensitivity)
+        val now =
+            Saved(maxOf(view.best, saved.best), view.sensitivity, session.hints.learned.toList())
         if (!loaded || now == saved) return
         saved = now
         disk.execute {

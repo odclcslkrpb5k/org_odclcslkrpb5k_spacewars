@@ -1,0 +1,1 @@
+sed -i 's/return (1f - done.toFloat() \/ size).coerceIn(0f, 1f)/return 1f/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Battle.kt

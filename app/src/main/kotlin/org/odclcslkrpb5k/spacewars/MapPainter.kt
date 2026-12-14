@@ -47,12 +47,34 @@ class MapPainter(private val art: Art) {
             reach,
             flash,
         )
+        guide(canvas, s)
         val (cx, cy) = middle(s.at)
         art.draw(canvas, Sprites.SHIP, cx + cell * SHIP_OFF, cy + cell * SHIP_OFF, cell * SHIP_W)
         countdown(canvas, s)
     }
 
-    private fun middle(c: Cell) = (left + (c.x + HALF) * cell) to (top + (c.y + HALF) * cell)
+    /**
+     * Where to go, without words: low on fuel, her planet glows gold (fly home); otherwise, unless
+     * her planet is under attack (it flashes red), the way on (the gate or the beacon) glows
+     * softly.
+     */
+    private fun guide(canvas: Canvas, s: Session) {
+        val goal =
+            when {
+                s.fuel <= Session.FULL * LOW_FUEL -> s.here.home to HOME_GLOW
+                s.state.attackers == 0 && !s.lit -> s.here.exit to WAY_GLOW
+                else -> return
+            }
+        val pulse = (kotlin.math.sin(s.tick * PULSE_SPEED) + 1) / 2
+        edge.color = ((PULSE_LOW + (OPAQUE - PULSE_LOW) * pulse).toInt() shl ALPHA) or goal.second
+        edge.strokeWidth = cell * RING
+        val (cx, cy) = middle(goal.first)
+        val r = cell * (HALF - RING) * (1 + pulse.toFloat() * PULSE_GROW)
+        canvas.drawRoundRect(cx - r, cy - r, cx + r, cy + r, r / 2, r / 2, edge)
+    }
+
+    /** The middle of sector [c] on the screen. */
+    fun middle(c: Cell) = (left + (c.x + HALF) * cell) to (top + (c.y + HALF) * cell)
 
     private fun sector(canvas: Canvas, s: Session, c: Cell, reach: Set<Cell>, flash: Boolean) {
         val x0 = left + c.x * cell
@@ -129,6 +151,14 @@ class MapPainter(private val art: Art) {
     }
 
     private companion object {
+        const val LOW_FUEL = 0.3f
+        const val HOME_GLOW = 0xFFD54F
+        const val WAY_GLOW = 0x4DD0E1
+        const val PULSE_SPEED = 0.08
+        const val PULSE_LOW = 60
+        const val PULSE_GROW = 0.08f
+        const val OPAQUE = 255
+        const val ALPHA = 24
         const val WIDE = 0.86f
         const val TALL = 0.74f
         const val TOP = 0.12f

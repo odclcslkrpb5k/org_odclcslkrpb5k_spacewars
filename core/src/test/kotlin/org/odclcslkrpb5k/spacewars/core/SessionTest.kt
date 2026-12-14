@@ -320,6 +320,22 @@ class SessionTest :
             check(Happened.WRECKED in fightHeard && Happened.STALLED !in fightHeard)
         }
 
+        "the score counts up the moment a craft pops, not only when the fight is won" {
+            val s = Session(1)
+            val fleet = s.reachable().first { c -> s.state.fleets.any { it.at == c && !it.swarm } }
+            s.tap(fleet)
+            var n = 0
+            while (n++ < 4 * 60 * Battle.RATE) {
+                val m = s.mode
+                if (m is Mode.Fighting && m.battle.popped > 0) break
+                s.step(if (m is Mode.Fighting) spacePilot(m.battle) else FlightInput())
+            }
+            val m = s.mode
+            check(m is Mode.Fighting && !m.battle.won)
+            check(s.liveScore > s.score) { "live ${s.liveScore}, banked ${s.score}" }
+            s.opponent?.at shouldBe fleet
+        }
+
         "running dry tows her home with a full tank: no game over" {
             val s = Session(4)
             // Jump back and forth until the tank is dry.

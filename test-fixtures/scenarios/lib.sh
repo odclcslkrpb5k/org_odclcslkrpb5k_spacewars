@@ -92,12 +92,29 @@ inked_column() {
 # Waits, up to 20 s, until a check on a fresh capture passes: what = what is awaited, then the check.
 # Screens fill in from the disk thread after they first draw, so a fixed sleep is too short on a
 # loaded machine (load 18 on 8 cores dropped a first stroke, and a first tap hit an empty home).
+# Dismisses (Back: "wait") a "not responding" dialog of the image's own apps (System UI, the
+# launcher) when one has the focus: under a loaded host they froze and covered the game, and
+# hide_error_dialogs did not hold on this image. The app's own freezes still fail (no_errors reads
+# them from the log).
+unfreeze() {
+  local focus
+  focus=$(command adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)
+  case "$focus" in
+    *"Not Responding"* | *"not responding"* | *"isn't responding"*)
+      echo "scenario: dismissed a system dialog: ${focus##*\{}"
+      command adb shell input keyevent KEYCODE_BACK
+      ;;
+  esac
+}
+
 wait_for() {
   local what=$1 i
   shift
   for i in $(seq 1 40); do
     capture waiting
     "$@" && return 0
+    # Every few looks, a system dialog in the way is dismissed.
+    [ $((i % 4)) -eq 0 ] && unfreeze
     sleep 0.5
   done
   echo "scenario: $what did not appear within 20 s"
@@ -187,9 +204,12 @@ glance() {
 watch_for() {
   local until=$((SECONDS + $1))
   shift
+  local looks=0
   while [ "$SECONDS" -lt "$until" ]; do
     glance
     "$@" && return 0
+    looks=$((looks + 1))
+    [ $((looks % 20)) -eq 0 ] && unfreeze
     sleep 0.1
   done
   # The last look kept, to see why (raw RGBA after the header; tools/emulator users convert it).
@@ -252,4 +272,20 @@ orange_in_box() {
     ) && return 0
   done
   return 1
+}
+
+# True when at least $5 pixels in the box (x1,y1)-(x2,y2) (rows every 2 px, every pixel along) are
+# bright (all of red, green and blue over 190): a patch of white, not a lone star.
+bright_in_box() {
+  fresh
+  local y n=0 found
+  for ((y = $2; y <= $4; y += 2)); do
+    found=$(
+      set +o pipefail
+      tail -c +$((header + (y * width + $1) * 4 + 1)) "$raw" | head -c $((($3 - $1 + 1) * 4)) |
+        od -An -v -tu1 -w4 | awk '$1 > 190 && $2 > 190 && $3 > 190 { n++ } END { print n + 0 }'
+    )
+    n=$((n + found))
+  done
+  [ "$n" -ge "$5" ]
 }

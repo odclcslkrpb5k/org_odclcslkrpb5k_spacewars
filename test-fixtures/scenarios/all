@@ -2,6 +2,11 @@
 # Every scenario, in one emulator boot; each starts from a freshly installed app.
 set -euo pipefail
 dir=$(dirname "$0")
+# Under a loaded host the image's own apps (the launcher, System UI) stopped responding, and their
+# dialogs covered the game. This throwaway image shows no such dialogs (the app's own freezes still
+# fail a scenario: no_errors reads them from the log), and its unneeded launcher is switched off.
+adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
 for s in map planet swarm wreck; do
   adb shell pm clear org.odclcslkrpb5k.spacewars >/dev/null
   adb logcat -c

@@ -11,13 +11,16 @@ adb shell am start -W -n $pkg/.MainActivity --el seed 1 >/dev/null
 wait_for "the star map" colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE
 tap $(sector_x 4) $(sector_y 0)
 watch_for 30 in_box 1600 1120 1900 1170 $BLUE || { echo "scenario: no battle (no energy ships)"; failed=1; }
-map() { colored $(($(sector_x 2) + 6)) $(($(sector_y 3) + 6)) $BLUE; }
+# The map is the one screen with the sensitivity button's gold bars.
+map() { colored 1815 1125 255 213 79; }
 wrecked() { ! in_box 1600 1120 1900 1170 $BLUE && ! map; }
-watch_for 60 wrecked || { echo "scenario: she was never wrecked"; failed=1; }
-capture wreck-adrift
 truck() { wrecked && orange_in_box 1200 300 1850 700; }
-watch_for 20 truck || { echo "scenario: no tow truck came"; failed=1; }
-capture wreck-truck
+# Quick looks back to back: a full capture takes seconds on a loaded host, and the tow was over
+# before the next look. The pictures after.
+watch_for 60 wrecked || { echo "scenario: she was never wrecked"; failed=1; }
+cp "$raw" "$OUT_DIR/wreck-adrift.raw"
+watch_for 30 truck || { echo "scenario: no tow truck came"; failed=1; }
+cp "$raw" "$OUT_DIR/wreck-truck.raw"
 no_errors
 [ "$failed" -eq 0 ] || exit 1
 echo "scenario wreck: wrecked adrift, then the tow truck parked ahead of her"

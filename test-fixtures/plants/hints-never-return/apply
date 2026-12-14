@@ -1,0 +1,1 @@
+sed -i 's/return t >= DELAY_TICKS \&\& (learning || stuck)/return t >= DELAY_TICKS \&\& learning/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Hints.kt

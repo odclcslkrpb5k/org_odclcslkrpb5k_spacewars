@@ -1,0 +1,1 @@
+sed -i 's/                    is Mode.Fighting -> m.battle.score/                    is Mode.Fighting -> 0/' core/src/main/kotlin/org/odclcslkrpb5k/spacewars/core/Session.kt

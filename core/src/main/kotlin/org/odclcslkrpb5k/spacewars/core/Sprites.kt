@@ -80,6 +80,44 @@ object Sprites {
             ),
         )
 
+    /** The fuel can by the fuel bar: yellow, marked with a cross. */
+    val FUEL: Sprite =
+        Sprite(
+            "fuel",
+            listOf(
+                "..OOO...",
+                ".OYYYO..",
+                "OYYYYYOO",
+                "OYKYKYYO",
+                "OYYKYYYO",
+                "OYKYKYYO",
+                "OYYYYYYO",
+                ".OOOOOO.",
+            ),
+        )
+
+    /** The hints' ghost hand: a pointing finger (its tip at the top, column 4 to 5). */
+    val HAND: Sprite =
+        Sprite(
+            "hand",
+            listOf(
+                "....ss......",
+                "...sWWs.....",
+                "...sWWs.....",
+                "...sWWs.....",
+                "...sWWsss...",
+                "...sWWsWWss.",
+                ".sssWWsWWsWs",
+                "sWWsWWWWWWWs",
+                "sWWWWWWWWWWs",
+                ".sWWWWWWWWWs",
+                "..sWWWWWWWs.",
+                "...sWWWWWWs.",
+                "....sWWWWs..",
+                "....ssssss..",
+            ),
+        )
+
     /** A robot drone: a silver saucer with a yellow visor. */
     val DRONE: Sprite =
         Sprite(
@@ -351,6 +389,8 @@ object Sprites {
             CARRIER,
             MINION,
             BUG,
+            FUEL,
+            HAND,
             RAIDER,
             FRIEND,
             DOCK,

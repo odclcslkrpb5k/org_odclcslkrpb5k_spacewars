@@ -304,6 +304,26 @@ class FlightTest :
             check(shots >= 70) { "only $shots shots on ten planets in twenty seconds each" }
         }
 
+        "the fight's bar starts full and falls with each of the fleet's craft, or each bug, popped" {
+            var b = Battle(4, 1)
+            b.left shouldBe 1f
+            while (!b.won && b.tick < THREE_MINUTES) {
+                val before = b
+                b = b.step(spacePilot(b))
+                val mainPopped = b.crafts.count { !it.flying && it.kind != CraftKind.MINION }
+                if (
+                    mainPopped > before.crafts.count { !it.flying && it.kind != CraftKind.MINION }
+                ) {
+                    check(b.left < before.left)
+                }
+            }
+            b.left shouldBe 0f
+            val bug = Craft(CraftKind.BUG, 0f, 0f, 0)
+            val swarm =
+                Battle(20, 1, swarm = true, crafts = List(5) { bug.copy(hits = 0, poppedAt = 0) })
+            swarm.left shouldBe 0.75f
+        }
+
         "her cannons fire at most four times a second" {
             var b = Battle(5, 1)
             val fired = mutableListOf<Long>()

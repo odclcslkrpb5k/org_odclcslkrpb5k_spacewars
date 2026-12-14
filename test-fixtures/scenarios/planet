@@ -21,17 +21,28 @@ sleep 5
 capture planet-after
 colored 700 264 $GREEN && { echo "scenario: still refuelling after five seconds"; failed=1; }
 
-start
-# Fire held from the jump on, long enough for any load, so it is already firing when the depot
-# comes (a hold begun after landing was late under load, and she docked instead).
-adb shell input swipe 1800 600 1800 600 20000 &
-fire=$!
-# Checked on quick captures: the red sky lasts three seconds, and a full capture takes over one.
-watch_for 30 in_row 560 0 1919 $MOUNTAIN || { echo "scenario: no mountains along the horizon"; failed=1; }
-in_box 900 1100 1020 1199 255 143 0 || { echo "scenario: no rocket flame under her ship"; failed=1; }
-watch_for 40 reddish 960 60 || { echo "scenario: shooting the depot did not turn the sky red"; failed=1; }
+# Up to three tries, each a fresh game (a shot depot stays out of order in that game): at a load
+# of 27 on 8 cores the quick looks came too seldom to land in the three seconds of red. A depot shot
+# that never reddens the sky still fails every try.
+red=0
+for try in 1 2 3; do
+  start
+  # Fire held from the jump on, long enough for any load, so it is already firing when the depot
+  # comes (a hold begun after landing was late under load, and she docked instead).
+  adb shell input swipe 1800 600 1800 600 20000 &
+  fire=$!
+  if [ "$try" -eq 1 ]; then
+    # Checked on quick captures: a full capture takes over a second.
+    watch_for 30 in_row 560 0 1919 $MOUNTAIN || { echo "scenario: no mountains along the horizon"; failed=1; }
+    in_box 900 1100 1020 1199 255 143 0 || { echo "scenario: no rocket flame under her ship"; failed=1; }
+  fi
+  watch_for 40 reddish 960 60 && red=1
+  # The held finger must be lifted before the next game's tap on the map.
+  wait "$fire" || true
+  [ "$red" -eq 1 ] && break
+done
+[ "$red" -eq 1 ] || { echo "scenario: shooting the depot did not turn the sky red"; failed=1; }
 cp "$OUT_DIR/glance.raw" "$OUT_DIR/planet-alarm.raw"
-wait "$fire" || true
 no_errors
 [ "$failed" -eq 0 ] || exit 1
 echo "scenario planet: docked and refuelled, blasted off; mountains, rocket flames; the depot shot reddens the sky"
