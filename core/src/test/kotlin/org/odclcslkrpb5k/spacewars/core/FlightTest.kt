@@ -154,7 +154,9 @@ class FlightTest :
         "a swarm's bugs never fire; they zip past, and one that reaches her ship costs energy" {
             checkAll(10, Arb.long()) { seed ->
                 var b = Battle(Galaxy.SMALLEST_SWARM, seed, swarm = true)
-                repeat(20 * Battle.RATE) { _ -> b = b.step(FlightInput()) }
+                // 40 s: in 20, 7 seeds of 3000 left her unhit by chance; in 40, none (3 hits at
+                // least).
+                repeat(40 * Battle.RATE) { _ -> b = b.step(FlightInput()) }
                 // Bugs sent but no longer in the battle went past (popped ones stay, to count).
                 val passed = b.sent - b.crafts.size
                 b.enemyFired shouldBe 0
@@ -196,7 +198,8 @@ class FlightTest :
                 }
                 check(most >= 12) { "seed $seed: at most $most bugs at once" }
                 val share = seen.values.count { it.dives }.toFloat() / seen.size
-                check(share in 0.04f..0.18f) { "seed $seed: $share of ${seen.size} dive" }
+                // Of 258 bugs; 1500 seeds gave 0.043 to 0.182.
+                check(share in 0.02f..0.22f) { "seed $seed: $share of ${seen.size} dive" }
             }
         }
 
